@@ -1,0 +1,156 @@
+import type { Racer } from './racers';
+import { ROAD_HALF, WALL_D, type Projection, type Track } from './track';
+
+export interface Controls { throttle: number; brake: number; steer: number; drift: boolean; item: boolean }
+export const noControls = (): Controls => ({ throttle: 0, brake: 0, steer: 0, drift: false, item: false });
+
+export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land';
+
+/** ドリフトの溜め段階に必要なチャージ量 */
+export const TIERS = [0.8, 1.8, 3.0];
+const TIER_BOOST = [0.65, 1.15, 1.8];
+const GRAVITY = 25;
+
+export class Kart {
+  x = 0; y = 0; z = 0; vy = 0; h = 0; speed = 0;
+  kx = 0; kz = 0;
+  grounded = true; launched = false; tricked = false;
+  drift = 0; charge = 0; slip = 0; steer = 0;
+  boost = 0; spin = 0; slow = 0; shield = 0; immune = 0;
+  dist = 0; proj!: Projection;
+  item: ItemId | null = null; roulette = 0;
+  finish = 0; place = 0; bestLap = 0; lapStart = 0; lapsDone = 0;
+  /** CPU の強さなどによる最高速の補正 */
+  pace = 1;
+  private prevDrift = false; private wallCool = 0; private slope = 0;
+
+  constructor(readonly racer: Racer, readonly index: number) {}
+
+  get maxSpeed() { return 28.6 + this.racer.speed * 0.75; }
+  get tier() { return TIERS.filter((t) => this.charge >= t).length; }
+  get offroad() { return Math.abs(this.proj.d) > ROAD_HALF; }
+
+  place3(track: Track, s: number, d: number) {
+    const p = track.at(s, d);
+    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h });
+    this.proj = track.project(p.x, p.z);
+  }
+
+  hit(time: number): boolean {
+    if (this.immune > 0 || this.spin > 0) return false;
+    if (this.shield > 0) { this.shield = 0; this.immune = 1; return false; }
+    this.spin = time; this.drift = 0; this.charge = 0; this.boost = 0; this.immune = time + 1.6;
+    return true;
+  }
+
+  update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
+    for (const k of ['boost', 'spin', 'slow', 'shield', 'immune', 'wallCool'] as const) this[k] = Math.max(0, this[k] - dt);
+    const r = this.racer, spinning = this.spin > 0;
+    const steer = spinning ? 0 : c.steer;
+    this.steer += (steer - this.steer) * Math.min(1, dt * 10);
+
+    let max = this.maxSpeed * this.pace;
+    if (this.slow > 0) max *= 0.6;
+    if (this.boost > 0) max *= 1.34;
+    else if (this.offroad && this.grounded) max *= 0.55;
+
+    if (spinning) this.speed *= Math.exp(-2.6 * dt);
+    else if (c.brake > 0) this.speed = Math.max(-8, this.speed - (this.speed > 0 ? 38 : 14) * dt);
+    else if (this.boost > 0) this.speed += Math.max(0, max - this.speed) * 5 * dt;
+    else if (c.throttle > 0) {
+      if (this.speed < max) this.speed += (9 + r.accel * 2.2) * (1.12 - Math.max(0, this.speed) / max) * dt;
+    } else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 9 * dt);
+    if (this.speed > max) this.speed = Math.max(max, this.speed - 26 * dt);
+
+    // ドリフト
+    const pressed = c.drift && !this.prevDrift;
+    this.prevDrift = c.drift;
+    if (pressed && !spinning) {
+      if (this.grounded) { this.vy = 3.6; this.grounded = false; emit('hop'); }
+      else if (this.launched && !this.tricked) { this.tricked = true; emit('trick'); }
+    }
+    if (c.drift && !this.drift && this.grounded && Math.abs(c.steer) > 0.25 && this.speed > 13 && !spinning) {
+      this.drift = Math.sign(c.steer); this.charge = 0;
+    }
+    if (this.drift) {
+      if (!c.drift || this.speed < 9 || c.brake > 0) {
+        const t = this.tier;
+        if (t > 0 && !c.drift) { this.boost = Math.max(this.boost, TIER_BOOST[t - 1]); emit('driftBoost'); }
+        this.drift = 0; this.charge = 0;
+      } else if (this.grounded) this.charge += dt * (0.95 + 0.3 * this.steer * this.drift);
+    }
+
+    // 旋回（右に切る＝向きの角度が減る）
+    const grip = 1.08 + r.handling * 0.07;
+    const turn = this.drift ? this.drift * 0.7 + this.steer * 0.6 : this.steer;
+    const sf = Math.max(-1, Math.min(1, this.speed / 9));
+    this.h -= turn * grip * sf * (this.grounded ? 1 : 0.5) * dt;
+    this.slip += (this.drift * 0.2 - this.slip) * Math.min(1, dt * 6);
+
+    // 移動
+    const mh = this.h + this.slip;
+    this.x += (Math.sin(mh) * this.speed + this.kx) * dt;
+    this.z += (Math.cos(mh) * this.speed + this.kz) * dt;
+    const decay = Math.exp(-5 * dt); this.kx *= decay; this.kz *= decay;
+
+    const oldS = this.proj.s;
+    let p = track.project(this.x, this.z, this.proj.i);
+
+    // 壁
+    if (Math.abs(p.d) > WALL_D) {
+      const side = Math.sign(p.d), nx = -p.tz * side, nz = p.tx * side;
+      const over = Math.abs(p.d) - WALL_D;
+      this.x -= nx * over; this.z -= nz * over;
+      const into = (Math.sin(mh) * nx + Math.cos(mh) * nz) * Math.sign(this.speed || 1);
+      if (into > 0) {
+        if (this.wallCool <= 0) {
+          this.speed *= 1 - Math.min(0.65, into * 0.8);
+          this.kx = -nx * (3 + into * 9); this.kz = -nz * (3 + into * 9);
+          this.wallCool = 0.35;
+          if (into > 0.45) { this.drift = 0; this.charge = 0; }
+          emit('wall');
+        }
+        // 進行方向へゆるやかに向きを戻す
+        const along = Math.sin(this.h) * p.tx + Math.cos(this.h) * p.tz >= 0 ? 1 : -1;
+        const want = Math.atan2(p.tx * along, p.tz * along);
+        this.h += angleDiff(want, this.h) * Math.min(1, dt * 5);
+      }
+      p = track.project(this.x, this.z, p.i);
+    }
+    this.proj = p;
+    let ds = p.s - oldS;
+    if (ds > track.length / 2) ds -= track.length; else if (ds < -track.length / 2) ds += track.length;
+    this.dist += ds;
+
+    // 上下動
+    const ground = p.y + track.rampHeight(p.s, p.d);
+    if (this.grounded) {
+      if (ground < this.y - 0.45) {
+        this.grounded = false; this.launched = true; this.tricked = false;
+        this.vy = Math.max(2, this.slope); emit('jump');
+      } else { this.slope = (ground - this.y) / Math.max(dt, 1e-3); this.y = ground; }
+    }
+    if (!this.grounded) {
+      this.vy -= GRAVITY * dt; this.y += this.vy * dt;
+      if (this.y <= ground && this.vy <= 0) {
+        this.y = ground; this.vy = 0; this.grounded = true; this.slope = 0;
+        if (this.launched) {
+          if (this.tricked) this.boost = Math.max(this.boost, 0.85);
+          emit('land');
+        }
+        this.launched = false; this.tricked = false;
+      }
+    }
+
+    if (this.grounded && !spinning && this.boost < 0.6 && track.pads.some((z) => track.inZone(z, p.s, p.d))) {
+      this.boost = 1.1; emit('pad');
+    }
+  }
+}
+
+export function angleDiff(a: number, b: number) {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}

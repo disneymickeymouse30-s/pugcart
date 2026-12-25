@@ -1,0 +1,193 @@
+import * as THREE from 'three';
+import { bone, Builder, G, glow, matte, shiny } from './build';
+import type { Racer } from './racers';
+
+export interface KartModel {
+  root: THREE.Group; tilt: THREE.Group; head: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[];
+  shield: THREE.Mesh; flame: THREE.Mesh;
+}
+
+const DARK = '#17110f';
+
+/** 鼻ぺちゃ犬の頭。原点は首の付け根、+z が正面 */
+export function dogHead(r: Racer, mono?: string): THREE.Mesh {
+  const k = r.look, b = new Builder(), c = (x: string) => mono ?? x;
+  const W = 0.56 * k.headW, H = 0.5 * k.headH, Y = 0.42;
+  b.ball(c(k.coat), [0, Y, 0], [W, H, 0.5]);
+  b.ball(c(k.coat), [0, Y - 0.14, 0.06], [W * 1.02, H * 0.72, 0.46]); // 頬
+  if (k.blaze) b.ball(c('#fbf6ee'), [0, Y + 0.11, 0.1], [0.12, H * 0.9, 0.415]);
+
+  // つぶれたマズル
+  const j = k.jowl, my = Y - 0.2;
+  b.ball(c(k.mask), [0, my + 0.07, 0.36], [0.27 * j, 0.19, 0.17]);
+  for (const x of [-1, 1]) b.ball(c(k.mask), [x * 0.145 * j, my - 0.045 * j, 0.4], [0.18 * j, 0.155 * j, 0.15], [0, 0, x * 0.25]);
+  b.ball(c(k.underbite ? k.chest : k.mask), [0, my - 0.16 * j, 0.35], [0.17 * j, 0.09, 0.14]);
+  b.ball(c(DARK), [0, my + 0.115, 0.515], [0.105, 0.07, 0.055]);
+  for (const x of [-1, 1]) b.ball(c('#54423d'), [x * 0.045, my + 0.135, 0.557], [0.022, 0.014, 0.012]);
+  b.cyl(c(DARK), [0, my + 0.0, 0.535], [0.011, 0.12, 0.011]);
+  if (k.tongue) b.ball(c('#ee7f8d'), [0.05, my - 0.2 * j, 0.47], [0.075, 0.13, 0.03], [-0.2, 0, 0.1]);
+  if (k.underbite) for (const x of [-1, 1]) b.cone(c('#fffaf0'), [x * 0.12 * j, my - 0.09 * j, 0.53], [0.035, 0.1, 0.03]);
+
+  // 額のシワ（頭の丸みに沿わせた山なりのひだ）と、困り眉
+  for (let i = 0; i < k.wrinkles; i++) {
+    const y0 = 0.1 + i * 0.095, half = 0.19 + i * 0.035, pts: THREE.Vector3[] = [];
+    for (let q = -4; q <= 4; q++) {
+      const x = q / 4 * half, y = y0 + 0.07 * (1 - (q / 4) ** 2);
+      pts.push(new THREE.Vector3(x, Y + y, 0.5 * Math.sqrt(Math.max(0.05, 1 - (x / W) ** 2 - (y / H) ** 2)) - 0.012));
+    }
+    b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.024, 6), c(shade(k.coat, 0.5)));
+  }
+  if (k.wrinkles > 1) for (const x of [-1, 1]) b.ball(c(shade(k.coat, 0.9)), [x * 0.25 * k.headW, Y + 0.2 * k.headH, 0.36], [0.13, 0.05, 0.07], [0, 0, -x * 0.45]);
+
+  // まんまるで少し離れた目
+  for (const x of [-1, 1]) {
+    const e = 0.142 * k.eye, ex = x * 0.285 * k.headW, ey = Y + 0.035, ez = 0.35;
+    if (k.mask !== k.coat && !k.blaze) b.ball(c(k.mask), [ex, ey - 0.01, ez - 0.035], [e * 1.25, e * 1.22, e]);
+    b.ball(c('#fffdf6'), [ex, ey, ez], e);
+    const dx = x * k.derp * e, iris = e * 0.74;
+    b.ball(c('#4a2a18'), [ex + dx, ey, ez + e * 0.42], [iris, iris, e * 0.66]);
+    b.ball(c('#120b09'), [ex + dx * 1.1, ey, ez + e * 0.56], [iris * 0.66, iris * 0.66, e * 0.56]);
+    if (!mono) b.ball('#ffffff', [ex + dx + e * 0.22, ey + e * 0.32, ez + e * 0.99], e * 0.17);
+    if (k.lid > 0.05) b.add(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * (0.22 + k.lid * 0.55)), c(shade(k.coat, 0.82)), { p: [ex, ey, ez], s: e * 1.1, r: [0.62, 0, -x * 0.22] });
+  }
+
+  // 耳
+  for (const x of [-1, 1]) {
+    const ex = x * W * 0.72;
+    if (k.ear === 'bat') {
+      b.ball(c(k.earColor), [x * 0.33, Y + 0.56, -0.04], [0.15, 0.3, 0.07], [0, 0, -x * 0.2]);
+      b.ball(c('#e4a49c'), [x * 0.33, Y + 0.55, 0.005], [0.095, 0.22, 0.05], [0, 0, -x * 0.2]);
+    } else if (k.ear === 'prick') {
+      b.cone(c(k.earColor), [x * 0.35, Y + 0.52, -0.04], [0.16, 0.36, 0.07], [0, 0, -x * 0.22]);
+      b.cone(c('#d9988c'), [x * 0.35, Y + 0.5, 0.01], [0.095, 0.25, 0.045], [0, 0, -x * 0.22]);
+    } else if (k.ear === 'fold') {
+      b.ball(c(k.earColor), [ex, Y + 0.31, 0.02], [0.18, 0.075, 0.17], [0.3, 0, -x * 0.55]);
+      b.ball(c(k.earColor), [ex * 1.17, Y + 0.19, 0.12], [0.115, 0.16, 0.055], [-0.25, x * 0.4, x * 0.25]);
+    } else if (k.ear === 'rose') {
+      b.ball(c(k.earColor), [ex * 1.08, Y + 0.3, -0.06], [0.19, 0.07, 0.13], [0, x * 0.4, -x * 0.3]);
+      b.ball(c(shade(k.earColor, 0.8)), [ex * 1.26, Y + 0.25, -0.02], [0.1, 0.085, 0.08]);
+    } else {
+      b.ball(c(k.earColor), [x * (W + 0.03), Y - 0.02, -0.03], [0.13, 0.4, 0.17], [0, 0, x * 0.16]);
+      b.ball(c(k.earColor), [x * (W + 0.09), Y - 0.27, -0.02], [0.13, 0.22, 0.15]);
+    }
+  }
+
+  // 毛量
+  if (k.fluff) for (let i = 0; i < 13; i++) {
+    const a = (i / 12) * Math.PI * 2, y = Y - 0.12 + Math.sin(a) * 0.34;
+    b.add(G.blob, c(i % 2 ? k.fluff : k.coat), { p: [Math.cos(a) * W * 1.02, y, -0.18], s: [0.21, 0.23, 0.2] });
+  }
+  if (k.beard) for (const x of [-2, -1, 0, 1, 2]) b.cone(c(k.beard), [x * 0.1, my - 0.2 + Math.abs(x) * 0.035, 0.37], [0.09, 0.34, 0.08], [Math.PI - 0.15, 0, -x * 0.16]);
+
+  // 身だしなみ
+  const top = Y + H;
+  if (!mono) switch (k.accessory) {
+    case 'beret': b.ball('#c8323c', [0.1, top + 0.03, 0], [0.36, 0.1, 0.33], [0, 0, -0.2]).ball('#c8323c', [0.12, top + 0.14, 0], 0.04); break;
+    case 'hachimaki':
+    case 'headband': {
+      const col = k.accessory === 'headband' ? '#2d5fc0' : '#fffaf0';
+      b.add(new THREE.TorusGeometry(0.47, 0.055, 8, 28), col, { p: [0, Y + 0.27, 0], r: [Math.PI / 2 - 0.12, 0, 0], s: [W / 0.52, 0.94, 1] });
+      if (k.accessory === 'hachimaki') { b.ball(r.color, [W * 0.55, Y + 0.33, 0.35], 0.085); b.ball('#fffaf0', [W * 0.72, Y + 0.41, 0.31], [0.13, 0.05, 0.05], [0, 0, 0.6]); }
+      break;
+    }
+    case 'ribbon': for (const x of [-1, 1]) b.ball('#e84a7f', [0.3 + x * 0.12, top - 0.02, 0.14], [0.13, 0.09, 0.05], [0, 0, x * 0.4]); b.ball('#ffd9e6', [0.3, top - 0.02, 0.17], 0.05); break;
+    case 'topknot': b.cone('#fff8ec', [0, top + 0.17, 0.02], [0.17, 0.34, 0.17], [Math.PI, 0, 0]).ball('#e4452f', [0, top + 0.04, 0.02], [0.09, 0.05, 0.09]); break;
+    case 'hat': b.cyl('#3d3a4c', [0, top - 0.02, 0], [0.38, 0.035, 0.36]).ball('#3d3a4c', [0, top + 0.02, 0], [0.24, 0.22, 0.24]).cyl('#c9973f', [0, top + 0.03, 0], [0.25, 0.05, 0.25]); break;
+  }
+  return b.mesh(mono ? shiny : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+}
+
+export function shade(hex: string, f: number) { return '#' + new THREE.Color(hex).multiplyScalar(f).getHexString(); }
+
+export function makeKart(r: Racer): KartModel {
+  const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
+  const k = r.look, b = new Builder();
+
+  // 車体：木の板に載せたエサ皿
+  b.box('#a8703f', [0, 0.38, 0.1], [1.05, 0.12, 2.5]);
+  for (const x of [-0.36, 0, 0.36]) b.box('#c48a54', [x, 0.45, 0.35], [0.31, 0.04, 1.95]);
+  const bowl = new THREE.LatheGeometry([[0.62, 0], [0.92, 0.04], [0.8, 0.5], [0.86, 0.56], [0.76, 0.58], [0.66, 0.16], [0, 0.14]].map(([x, y]) => new THREE.Vector2(x, y)), 26);
+  b.add(bowl, r.color, { p: [0, 0.42, -0.25], s: [1, 1.05, 1.12] });
+  b.add(new THREE.TorusGeometry(0.815, 0.065, 8, 30), r.accent, { p: [0, 1.0, -0.25], r: [Math.PI / 2, 0, 0], s: [1, 1.12, 1] });
+  // 側面の肉球マーク
+  for (const x of [-1, 1]) {
+    b.ball(r.accent, [x * 0.86, 0.67, -0.25], [0.04, 0.1, 0.13]);
+    for (const [y, z] of [[0.83, -0.41], [0.88, -0.25], [0.83, -0.09]]) b.ball(r.accent, [x * 0.835, y, z], [0.035, 0.05, 0.05]);
+  }
+  bone(b, '#fff6e2', [0, 0.45, 1.42], 1.15, 0.13);
+  b.box(r.color, [0, 0.58, 0.92], [0.7, 0.24, 0.62], [0.24, 0, 0]);
+  for (const x of [-1, 1]) {
+    b.ball('#fff2b8', [x * 0.26, 0.62, 1.22], 0.1);
+    b.cyl('#b9b4ac', [x * 0.38, 0.62, -1.24], [0.11, 0.5, 0.11], [Math.PI / 2 + 0.2, 0, 0]);
+    b.cyl('#4a4540', [x * 0.38, 0.67, -1.5], [0.08, 0.03, 0.08], [Math.PI / 2 + 0.2, 0, 0]);
+  }
+  for (const z of [0.9, -0.85]) b.cyl('#5d564f', [0, 0.34, z], [0.05, 1.7, 0.05], [0, 0, Math.PI / 2]);
+  // 胴体と前足
+  const bw = k.bodyW;
+  b.ball(k.coat, [0, 1.02, -0.32], [0.45 * bw, 0.5, 0.42]);
+  b.ball(k.chest, [0, 1.02, -0.14], [0.32 * bw, 0.4, 0.3]);
+  for (const x of [-1, 1]) {
+    b.cyl(k.coat, [x * 0.35 * bw, 1.08, 0.1], [0.095, 0.5, 0.095], [1.15, 0, x * 0.18]);
+    b.ball(k.chest, [x * 0.29, 1.0, 0.36], [0.12, 0.1, 0.13]);
+  }
+  b.add(new THREE.TorusGeometry(0.2, 0.035, 8, 20), '#2d2825', { p: [0, 0.98, 0.44], r: [-0.7, 0, 0] });
+  b.add(new THREE.TorusGeometry(0.1, 0.055, 8, 14, 5), k.coat, { p: [0, 1.0, -0.78], r: [0, Math.PI / 2, 0] }); // くるんとしたしっぽ
+  if (k.fluff) for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; b.add(G.blob, i % 2 ? k.fluff : k.coat, { p: [Math.cos(a) * 0.42, 1.28, -0.28 + Math.sin(a) * 0.32], s: 0.2 }); }
+  // 首輪まわり
+  if (k.accessory === 'scarf') {
+    b.add(new THREE.TorusGeometry(0.31, 0.1, 8, 20), '#e4452f', { p: [0, 1.38, -0.25], r: [Math.PI / 2, 0, 0] });
+    b.ball('#e4452f', [0.2, 1.36, -0.72], [0.09, 0.07, 0.34], [0.12, -0.3, 0]).ball('#c93420', [-0.02, 1.3, -0.76], [0.08, 0.06, 0.3], [-0.1, 0.25, 0]);
+  } else {
+    b.add(new THREE.TorusGeometry(0.31, 0.05, 8, 20), r.color, { p: [0, 1.38, -0.25], r: [Math.PI / 2, 0, 0] });
+    if (k.accessory === 'bowtie') { for (const x of [-1, 1]) b.cone('#e4452f', [x * 0.11, 1.28, 0.14], [0.1, 0.2, 0.05], [0, 0, x * Math.PI / 2]); b.ball('#ffd45c', [0, 1.28, 0.16], 0.045); }
+    else b.ball('#ffd45c', [0, 1.27, 0.12], 0.075);
+  }
+  tilt.add(b.mesh(shiny));
+
+  const head = new THREE.Group(); head.position.set(0, 1.36, -0.2); head.scale.setScalar(1.12);
+  head.add(dogHead(r)); tilt.add(head);
+
+  const wb = new Builder();
+  wb.cyl('#2b2624', [0, 0, 0], [0.34, 0.3, 0.34], [0, 0, Math.PI / 2]);
+  wb.cyl(r.accent, [0, 0, 0], [0.19, 0.32, 0.19], [0, 0, Math.PI / 2]);
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; wb.ball(r.color, [0, Math.cos(a) * 0.11, Math.sin(a) * 0.11], [0.175, 0.035, 0.035]); }
+  const wg = wb.geometry(), wheels: THREE.Object3D[] = [], front: THREE.Object3D[] = [];
+  for (const z of [0.9, -0.85]) for (const x of [-1, 1]) {
+    const pivot = new THREE.Group(); pivot.position.set(x * 0.84, 0.34, z);
+    const w = new THREE.Mesh(wg, shiny); w.castShadow = true; pivot.add(w); root.add(pivot);
+    wheels.push(w); if (z > 0) front.push(pivot);
+  }
+
+  // 毛布シールド：チェック柄のドーム
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d')!; g.fillStyle = '#f7a6b8'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#fff3dc'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(10, 5); tex.colorSpace = THREE.SRGBColorSpace;
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(1.75, 24, 14), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.38, depthWrite: false }));
+  shield.position.y = 1.1; shield.visible = false; root.add(shield);
+
+  const fb = new Builder();
+  for (const x of [-1, 1]) fb.cone('#ffb43a', [x * 0.38, 0.72, -1.95], [0.15, 0.85, 0.15], [-Math.PI / 2, 0, 0]).cone('#fff3b8', [x * 0.38, 0.72, -1.8], [0.085, 0.55, 0.085], [-Math.PI / 2, 0, 0]);
+  const flame = fb.mesh(glow, false); flame.visible = false; tilt.add(flame);
+  return { root, tilt, head, wheels, front, shield, flame };
+}
+
+export function makeBag(): THREE.Mesh {
+  const b = new Builder();
+  b.box('#e8b96a', [0, 0, 0], [0.95, 1.15, 0.62]).box('#d8a452', [0, 0.64, 0], [0.99, 0.16, 0.66]);
+  b.box('#fff6e2', [0, -0.05, 0], [0.8, 0.6, 0.66]);
+  bone(b, '#e4452f', [0, -0.05, 0.31], 0.34, 0.07); bone(b, '#e4452f', [0, -0.05, -0.31], 0.34, 0.07);
+  return b.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: '#6b3c10', emissiveIntensity: 0.5 }));
+}
+
+export function makeShot(kind: 'mud' | 'ball'): THREE.Mesh {
+  const b = new Builder();
+  if (kind === 'mud') {
+    b.add(G.blob, '#6b432a', { s: 0.46 });
+    for (const p of [[0.3, 0.2, 0], [-0.26, 0.05, 0.25], [0, -0.2, -0.32]] as [number, number, number][]) b.add(G.blob, '#4e2f1c', { p, s: 0.24 });
+  } else {
+    b.ball('#d3e63c', [0, 0, 0], 0.46);
+    for (const x of [-1, 1]) b.add(new THREE.TorusGeometry(0.33, 0.035, 6, 24), '#fffef0', { p: [x * 0.32, 0, 0], r: [0, Math.PI / 2, 0] });
+  }
+  return b.mesh(matte);
+}

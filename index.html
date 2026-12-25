@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PUG CART</title>
+<meta name="claude:search" content="鼻ぺちゃ犬8匹が夕暮れの商店街を走る、ブラウザで遊べるオリジナルの3Dカートレースゲーム。主役はパグ。犬と難易度を選び、ドリフトとアイテムを使って3周を競う。キーボードとスマホのタッチ操作に対応。">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
+</head>
+<body>
+<canvas id="view" aria-label="レース画面"></canvas>
+<div id="flash"></div>
+<div id="ui">
+  <section id="title" class="screen">
+    <h1><span>PUG</span><span>CART</span></h1>
+    <p class="sub">鼻ぺちゃ商店街 夕やけ杯</p>
+    <button class="go" id="start">レースに出る</button>
+    <p class="keys">矢印キー / WASD で運転　Space でドリフト　E でアイテム</p>
+  </section>
+
+  <section id="select" class="screen" hidden>
+    <div id="info">
+      <p id="breed"></p><h2 id="name"></h2><p id="line"></p><dl id="stats"></dl>
+    </div>
+    <div id="pick">
+      <div id="cards" role="radiogroup" aria-label="犬をえらぶ"></div>
+      <div class="row">
+        <div id="level" role="radiogroup" aria-label="難易度"></div>
+        <button class="go" id="race">この犬で走る</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="hud" hidden>
+    <div id="pos"><b></b><i>位</i></div>
+    <div id="lap"></div>
+    <div id="item"><canvas width="128" height="128"></canvas><span></span></div>
+    <canvas id="map" width="300" height="300"></canvas>
+    <div id="speed"><b>0</b> km/h</div>
+    <div id="msg"></div>
+    <button id="pause" aria-label="一時停止"><i></i><i></i></button>
+    <div id="touch">
+      <button data-k="left" aria-label="左"><svg viewBox="0 0 24 24"><path d="M16 4 7 12l9 8z"/></svg></button>
+      <button data-k="right" aria-label="右"><svg viewBox="0 0 24 24"><path d="m8 4 9 8-9 8z"/></svg></button>
+      <button data-k="brake" class="small">ブレーキ</button>
+      <button data-k="item" class="small">アイテム</button>
+      <button data-k="drift" class="big">ドリフト</button>
+    </div>
+  </section>
+
+  <section id="menu" class="screen" hidden>
+    <div class="panel"><h2>ひとやすみ</h2>
+      <button class="go" id="resume">つづける</button>
+      <button id="retry">最初から走る</button><button id="mute">音を消す</button><button id="quit">犬をえらび直す</button>
+    </div>
+  </section>
+
+  <section id="result" class="screen" hidden>
+    <div class="panel"><h2 id="rtitle"></h2><p id="rsub"></p><ol id="rlist"></ol>
+      <div class="row"><button class="go" id="again">もう一度走る</button><button id="change">犬をかえる</button></div>
+    </div>
+  </section>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

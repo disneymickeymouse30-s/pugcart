@@ -1,0 +1,207 @@
+import { angleDiff, Kart, noControls, type Controls, type ItemId, type KartEvent } from './kart';
+import { RACERS } from './racers';
+import { WALL_D, type Track } from './track';
+
+export const LAPS = 3;
+export const HOWL_RADIUS = 30;
+
+export type RaceEvent =
+  | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
+  | { type: 'count'; n: number }
+  | { type: 'bounce' | 'splat'; x: number; y: number; z: number };
+
+export interface Shot {
+  id: number; kind: 'mud' | 'ball'; owner: Kart;
+  x: number; y: number; z: number; vx: number; vz: number; vy: number; life: number; age: number; hint: number;
+}
+export interface Bag { s: number; d: number; x: number; y: number; z: number; off: number }
+
+interface Brain { lane: number; laneT: number; itemT: number; skill: number }
+
+/** 描画や音に依存しないレースの進行 */
+export class Race {
+  karts: Kart[]; shots: Shot[] = []; bags: Bag[] = [];
+  /** 難易度によるCPUの速さの補正 */
+  levelPace = 0;
+  time = 0; countdown = 3.6; order: Kart[];
+  private brains: Brain[]; private lastCount = 4; private shotId = 0; private throttleHeld = 0;
+
+  /** player < 0 なら全員CPU（タイトル画面のデモ用） */
+  constructor(readonly track: Track, readonly player: number, readonly emit: (e: RaceEvent) => void, readonly rand = Math.random) {
+    this.karts = RACERS.map((r, i) => new Kart(r, i));
+    // プレイヤーは最後尾寄りからスタート
+    const grid = this.karts.filter((k) => k.index !== player).sort(() => rand() - 0.5);
+    if (player >= 0) grid.splice(5, 0, this.karts[player]);
+    grid.forEach((k, i) => {
+      const back = 7 + Math.floor(i / 2) * 6 + (i % 2) * 3;
+      k.place3(track, -back, i % 2 ? 3.2 : -3.2);
+      k.dist = -back;
+    });
+    this.order = grid;
+    this.brains = this.karts.map(() => ({ lane: (rand() - 0.5) * 9, laneT: rand() * 3, itemT: 1.5, skill: 0.93 + rand() * 0.055 }));
+    for (const row of track.bagRows) for (const d of row.ds) {
+      const p = track.at(row.s, d); this.bags.push({ s: row.s, d, x: p.x, y: p.y, z: p.z, off: 0 });
+    }
+  }
+
+  get running() { return this.countdown <= 0; }
+
+  update(dt: number, input: Controls) {
+    if (this.countdown > 0) {
+      this.countdown -= dt;
+      const n = Math.max(0, Math.ceil(this.countdown));
+      if (n < this.lastCount && n <= 3) { this.lastCount = n; this.emit({ type: 'count', n }); }
+      this.throttleHeld = input.throttle > 0 ? this.throttleHeld + dt : 0;
+      if (this.countdown > 0) return;
+      // 「1」の表示中に踏み始めるとロケットダッシュ
+      if (this.player >= 0 && this.throttleHeld > 0.05 && this.throttleHeld < 1) {
+        this.karts[this.player].boost = 1; this.emit({ type: 'driftBoost', kart: this.karts[this.player] });
+      }
+    }
+    this.time += dt;
+    for (const k of this.karts) {
+      const human = k.index === this.player && !k.finish;
+      const c = human ? input : this.think(k, dt);
+      if (k.roulette > 0) {
+        k.roulette -= dt;
+        if (k.roulette <= 0) { k.item = this.pickItem(k); this.emit({ type: 'gotItem', kart: k }); }
+      }
+      k.update(dt, c, this.track, (type) => this.emit({ type, kart: k }));
+      if (c.item && k.item && k.spin <= 0) this.useItem(k);
+      this.checkLap(k);
+    }
+    this.collide(); this.updateBags(dt); this.updateShots(dt);
+    this.order = [...this.karts].sort((a, b) =>
+      a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
+    this.order.forEach((k, i) => (k.place = i + 1));
+  }
+
+  private checkLap(k: Kart) {
+    if (k.finish || k.dist < (k.lapsDone + 1) * this.track.length) return;
+    k.lapsDone++;
+    const lap = this.time - k.lapStart; k.lapStart = this.time;
+    k.bestLap = k.bestLap ? Math.min(k.bestLap, lap) : lap;
+    if (k.lapsDone >= LAPS) { k.finish = this.time; k.item = null; k.roulette = 0; this.emit({ type: 'finish', kart: k }); }
+    else this.emit({ type: 'lap', kart: k });
+  }
+
+  private pickItem(k: Kart): ItemId {
+    const back = (k.place - 1) / (this.karts.length - 1);
+    const w: [ItemId, number][] = [
+      ['blanket', 3 - back * 2], ['mud', 3], ['ball', 2.4], ['bone', 0.8 + back * 4.5], ['howl', back * 2.2],
+    ];
+    let r = this.rand() * w.reduce((a, b) => a + b[1], 0);
+    for (const [id, v] of w) if ((r -= v) <= 0) return id;
+    return 'mud';
+  }
+
+  private useItem(k: Kart) {
+    const id = k.item!; k.item = null;
+    this.emit({ type: id, kart: k });
+    if (id === 'bone') k.boost = Math.max(k.boost, 1.7);
+    else if (id === 'blanket') k.shield = 9;
+    else if (id === 'howl') {
+      for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < HOWL_RADIUS) {
+        if (o.shield > 0) { o.shield = 0; this.emit({ type: 'blocked', kart: o }); }
+        else { o.slow = 2.4; o.boost = 0; }
+      }
+    } else {
+      const v = id === 'mud' ? 46 : 40, sx = Math.sin(k.h), sz = Math.cos(k.h);
+      this.shots.push({
+        id: ++this.shotId, kind: id, owner: k, x: k.x + sx * 2.6, z: k.z + sz * 2.6, y: k.y + 1.1,
+        vx: sx * v, vz: sz * v, vy: id === 'mud' ? 5 : 3, life: id === 'mud' ? 2.2 : 7, age: 0, hint: k.proj.i,
+      });
+    }
+  }
+
+  private collide() {
+    for (let i = 0; i < this.karts.length; i++) for (let j = i + 1; j < this.karts.length; j++) {
+      const a = this.karts[i], b = this.karts[j];
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 0.01;
+      if (d > 2.3 || Math.abs(a.y - b.y) > 1.6) continue;
+      const wa = 1 + a.racer.weight * 0.35, wb = 1 + b.racer.weight * 0.35, sum = wa + wb;
+      const nx = dx / d, nz = dz / d, over = 2.3 - d;
+      a.x -= nx * over * wb / sum; a.z -= nz * over * wb / sum;
+      b.x += nx * over * wa / sum; b.z += nz * over * wa / sum;
+      const push = 6;
+      a.kx = -nx * push * 2 * wb / sum; a.kz = -nz * push * 2 * wb / sum;
+      b.kx = nx * push * 2 * wa / sum; b.kz = nz * push * 2 * wa / sum;
+      this.emit({ type: 'bump', kart: a.index === this.player ? a : b });
+    }
+  }
+
+  private updateBags(dt: number) {
+    for (const b of this.bags) {
+      if (b.off > 0) { b.off -= dt; continue; }
+      for (const k of this.karts) {
+        if (Math.hypot(k.x - b.x, k.z - b.z) > 2 || k.y > b.y + 2.5) continue;
+        b.off = 3.5;
+        if (!k.item && k.roulette <= 0 && !k.finish) { k.roulette = 1.1; this.emit({ type: 'bag', kart: k }); }
+        break;
+      }
+    }
+  }
+
+  private updateShots(dt: number) {
+    for (const s of this.shots) {
+      s.life -= dt; s.age += dt; s.x += s.vx * dt; s.z += s.vz * dt;
+      s.vy -= 16 * dt; s.y += s.vy * dt;
+      const p = this.track.project(s.x, s.z, s.hint); s.hint = p.i;
+      if (s.y < p.y + 0.45) { s.y = p.y + 0.45; s.vy = s.kind === 'ball' ? 5 : 0; }
+      if (Math.abs(p.d) > WALL_D) {
+        if (s.kind === 'mud') { s.life = 0; this.emit({ type: 'splat', x: s.x, y: s.y, z: s.z }); }
+        else {
+          const side = Math.sign(p.d), nx = -p.tz * side, nz = p.tx * side, dot = s.vx * nx + s.vz * nz;
+          if (dot > 0) { s.vx -= 2 * dot * nx; s.vz -= 2 * dot * nz; this.emit({ type: 'bounce', x: s.x, y: s.y, z: s.z }); }
+          const over = Math.abs(p.d) - WALL_D; s.x -= nx * over; s.z -= nz * over;
+        }
+      }
+      for (const k of this.karts) {
+        if (s.life <= 0 || (k === s.owner && s.age < 0.6)) continue;
+        if (Math.hypot(k.x - s.x, k.z - s.z) < 1.8 && Math.abs(k.y + 0.6 - s.y) < 1.8) {
+          s.life = 0;
+          const shielded = k.shield > 0;
+          if (k.hit(1.15)) this.emit({ type: 'hit', kart: k });
+          else if (shielded) this.emit({ type: 'blocked', kart: k });
+          this.emit({ type: 'splat', x: s.x, y: s.y, z: s.z });
+        }
+      }
+    }
+    this.shots = this.shots.filter((s) => s.life > 0);
+  }
+
+  private think(k: Kart, dt: number): Controls {
+    const c = noControls(), b = this.brains[k.index], T = this.track;
+    b.laneT -= dt;
+    if (b.laneT <= 0) {
+      b.laneT = 1.5 + this.rand() * 2.5; b.lane = (this.rand() - 0.5) * 10;
+      // アイテムがなければ、近くのおやつ袋を狙う
+      if (!k.item) for (const row of T.bagRows) {
+        const ahead = T.wrapS(row.s - k.proj.s);
+        if (ahead < 70) b.lane = row.ds[Math.floor(this.rand() * row.ds.length)];
+      }
+    }
+    // プレイヤーとの距離に応じて、ほんの少しだけ手加減／奮起する
+    k.pace = b.skill + this.levelPace;
+    if (this.player >= 0 && !k.finish) {
+      const gap = this.karts[this.player].dist - k.dist;
+      k.pace += Math.max(-0.055, Math.min(0.045, gap * 0.0007));
+    }
+    if (k.finish) k.pace = 0.75;
+    const look = 9 + Math.max(0, k.speed) * 0.42;
+    const t = T.at(k.proj.s + look, b.lane);
+    const err = angleDiff(Math.atan2(t.x - k.x, t.z - k.z), k.h);
+    c.steer = Math.max(-1, Math.min(1, -err * 3.2));
+    c.throttle = 1;
+    if (k.item) {
+      b.itemT -= dt;
+      if (b.itemT <= 0) {
+        const straight = Math.abs(err) < 0.12;
+        const target = this.karts.some((o) => o !== k && o.dist > k.dist + 4 && o.dist < k.dist + 35 && Math.abs(o.proj.d - k.proj.d) < 4);
+        const aimed = k.item === 'mud' || k.item === 'ball' ? straight && target : k.item !== 'bone' || straight;
+        if (aimed || b.itemT < -7) { c.item = true; b.itemT = 1.2 + this.rand() * 3; }
+      }
+    }
+    return c;
+  }
+}

@@ -1,0 +1,241 @@
+import * as THREE from 'three';
+import './style.css';
+import { Input } from './input';
+import { angleDiff, type Kart } from './kart';
+import { makeBag, makeKart, makeShot, dogHead, type KartModel } from './models';
+import { Particles } from './particles';
+import { HOWL_RADIUS, LAPS, Race, type RaceEvent } from './race';
+import { RACERS } from './racers';
+import { Sound } from './audio';
+import { Track } from './track';
+import { $, fmt, Hud } from './ui';
+import { buildWorld, SIGN_TEXT } from './world';
+
+type State = 'title' | 'select' | 'race' | 'result';
+const LEVELS: [string, number][] = [['のんびり', -0.09], ['ふつう', -0.02], ['本気', 0.03]];
+const store = { get(k: string) { try { return localStorage.getItem('pugcart.' + k); } catch { return null; } }, set(k: string, v: string) { try { localStorage.setItem('pugcart.' + k, v); } catch { /* 保存できない環境 */ } } };
+
+async function boot() {
+  // 看板はキャンバスに描くので、先に字体を読んでおく（2秒待ってだめなら標準の字体で描く）
+  await Promise.race([document.fonts.load('40px "Dela Gothic One"', SIGN_TEXT), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
+
+  const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('#view'), antialias: true });
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 900);
+
+  // カード用の顔写真
+  const faces = RACERS.map((r) => {
+    const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
+    s.add(new THREE.HemisphereLight('#fff', '#c9a08c', 2.6)); const l = new THREE.DirectionalLight('#fff0dc', 2.2); l.position.set(2, 3, 4); s.add(l);
+    s.add(dogHead(r)); cam.position.set(0.55, 0.62, 4.1); cam.lookAt(0, 0.44, 0);
+    renderer.setPixelRatio(1); renderer.setSize(192, 192, false); renderer.setClearColor(0, 0); renderer.render(s, cam);
+    const img = new Image(); img.src = renderer.domElement.toDataURL('image/png'); return img;
+  });
+
+  const track = new Track(), world = buildWorld(track), scene = world.scene, sound = new Sound();
+  const fx = new Particles(); scene.add(fx.points);
+  const hud = new Hud(track, faces);
+  const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); scene.add(m.root); return m; });
+  const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
+  const shotMeshes = new Map<number, THREE.Mesh>();
+  const howlRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3dc', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  howlRing.visible = false; scene.add(howlRing); let howlT = 0;
+
+  // 選択画面の舞台
+  const stage = new THREE.Scene(); stage.background = new THREE.Color('#f6b26b');
+  stage.add(new THREE.HemisphereLight('#fff', '#d98a5c', 2.3)); const key = new THREE.DirectionalLight('#fff3dc', 2.6); key.position.set(3, 6, 5); stage.add(key);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 0.3, 48), new THREE.MeshStandardMaterial({ color: '#fff3dc' })); disc.position.y = -0.15; stage.add(disc);
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(4.6, 64), new THREE.MeshBasicMaterial({ color: '#ffd98a' })); halo.position.set(0, 1.7, -5); stage.add(halo);
+  const stageModels = RACERS.map((r) => { const m = makeKart(r); m.root.visible = false; stage.add(m.root); return m; });
+
+  let state: State = 'title', paused = false, time = 0, shake = 0, finishT = 0, listed = 0;
+  let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
+  if (!LEVELS[level]) level = 1;
+  let race: Race, bagMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+
+  const newRace = (player: number) => {
+    for (const m of [...bagMeshes, ...shotMeshes.values()]) scene.remove(m); shotMeshes.clear();
+    race = new Race(track, player, onEvent);
+    race.levelPace = player < 0 ? 0 : LEVELS[level][1];
+    bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); scene.add(m); return m; });
+    if (player < 0) race.countdown = 0;
+    const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
+  };
+
+  const show = (s: State) => {
+    state = s; paused = false; $('#menu').hidden = true;
+    for (const id of ['title', 'select', 'result']) $('#' + id).hidden = id !== s;
+    $('#hud').hidden = s !== 'race'; if (s !== 'race') sound.engine(0, false, false);
+    sound.music(s !== 'race');
+  };
+  const toRace = () => { store.set('dog', RACERS[pick].id); store.set('level', String(level)); input.clear(); hud.reset(); newRace(pick); show('race'); (document.activeElement as HTMLElement)?.blur(); };
+  const setPause = (on: boolean) => {
+    if (state !== 'race' || race.karts[pick].finish) return;
+    paused = on; $('#menu').hidden = !on; input.clear(); if (on) { sound.engine(0, false, false); $('#resume').focus(); } setTimeout(() => sound.suspend(paused), on ? 120 : 0);
+  };
+  const input = new Input(() => state === 'race' && !paused, () => setPause(!paused));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state === 'race' && !paused) setPause(true); else sound.suspend(true); } else if (!paused) sound.suspend(false); });
+
+  function burst(x: number, y: number, z: number, colors: string[], n: number, size: number, spread: number) { for (let i = 0; i < n; i++) fx.emit(x, y, z, colors[i % colors.length], size * (0.6 + Math.random() * 0.8), 0.4 + Math.random() * 0.4, spread, spread * 0.5); }
+
+  function onEvent(e: RaceEvent) {
+    const me = state === 'race' ? race?.karts[race.player] : undefined;
+    if ('kart' in e) {
+      const k = e.kart, mine = k === me;
+      if (e.type === 'hit') { burst(k.x, k.y + 1, k.z, ['#ffc94a', '#fff3dc', '#6b432a'], 22, 0.5, 5); if (mine) shake = 0.7; }
+      if (e.type === 'howl') { howlT = 0.7; howlRing.position.set(k.x, k.y + 0.6, k.z); if (me && !mine && me.slow > 0) hud.message('ひるんだ！'); }
+      if (e.type === 'land' || e.type === 'wall') burst(k.x, k.y + 0.3, k.z, ['#e8cfa8'], 8, 0.5, 2.5);
+      if (e.type === 'trick') burst(k.x, k.y + 1, k.z, ['#ffc94a', '#ff8fa8', '#fff3dc'], 16, 0.35, 4);
+      if (e.type === 'bag') burst(k.x, k.y + 1.2, k.z, ['#e8b96a', '#fff6e2', '#e4452f'], 12, 0.35, 4);
+      if (me) {
+        const dist = Math.hypot(k.x - me.x, k.z - me.z);
+        if (mine || (dist < 32 && ['howl', 'hit', 'mud', 'ball', 'blocked'].includes(e.type))) sound.play(e);
+        if (mine && e.type === 'wall') shake = Math.max(shake, 0.25);
+        if (mine && e.type === 'lap') { hud.message(k.lapsDone === LAPS - 1 ? '最終周！' : `${k.lapsDone + 1}周目`); if (k.lapsDone === LAPS - 1) sound.music(true, true); }
+        if (mine && e.type === 'finish') { hud.message('ゴール！'); sound.music(false); sound.engine(0, false, false); }
+        if (mine && e.type === 'blocked') hud.message('防いだ！');
+      }
+    } else if (e.type === 'count') { if (me) { hud.message(e.n ? String(e.n) : 'ワン！'); sound.play(e); if (!e.n) sound.music(true); } }
+    else { if (e.type === 'splat') burst(e.x, e.y, e.z, ['#6b432a', '#4e2f1c'], 14, 0.45, 4); if (me && Math.hypot(e.x - me.x, e.z - me.z) < 30) sound.play(e); }
+  }
+
+  // ── 選択画面 ──
+  const mark = (box: string, i: number) => [...$(box).children].forEach((c, j) => { c.setAttribute('aria-checked', String(i === j)); });
+  const choose = (i: number) => {
+    pick = i; const r = RACERS[i]; mark('#cards', i); $('#breed').textContent = r.breed; $('#name').textContent = r.name; $('#line').textContent = r.line;
+    $('#stats').innerHTML = ([['最高速', r.speed], ['加速', r.accel], ['曲がり', r.handling], ['重さ', r.weight]] as [string, number][])
+      .map(([n, v]) => `<dt>${n}</dt><dd aria-label="${v}/5">${[1, 2, 3, 4, 5].map((q) => `<i class="${q <= v ? 'on' : ''}"></i>`).join('')}</dd>`).join('');
+    stageModels.forEach((m, j) => (m.root.visible = i === j));
+  };
+  RACERS.forEach((r, i) => { const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.append(faces[i].cloneNode() as Node, r.name); b.onclick = () => { choose(i); sound.bark(1.35 - r.weight * 0.13); }; $('#cards').append(b); });
+  LEVELS.forEach(([n], i) => { const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.textContent = n; b.onclick = () => { level = i; mark('#level', i); sound.click(); }; $('#level').append(b); });
+  choose(pick); mark('#level', level);
+  const click = (id: string, f: () => void) => $(id).addEventListener('click', () => { sound.unlock(); sound.click(); f(); });
+  click('#start', () => show('select')); click('#race', toRace); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
+  click('#retry', toRace); click('#again', toRace);
+  for (const id of ['#quit', '#change']) click(id, () => { sound.suspend(false); newRace(-1); show('select'); });
+  const muteLabel = () => { $('#mute').textContent = sound.muted ? '音を出す' : '音を消す'; };
+  sound.muted = store.get('mute') === '1'; muteLabel();
+  click('#mute', () => { sound.setMuted(!sound.muted); store.set('mute', sound.muted ? '1' : '0'); muteLabel(); });
+
+  function results() {
+    const me = race.karts[race.player];
+    $('#rtitle').textContent = me.place === 1 ? '優勝！' : `${me.place}位でゴール`;
+    const best = Number(store.get('best') ?? 0), rec = !best || me.bestLap < best; if (rec) store.set('best', String(me.bestLap));
+    $('#rsub').textContent = `ベストラップ ${fmt(me.bestLap)}${rec ? '（新記録）' : `　自己記録 ${fmt(best)}`}`;
+    show('result'); listed = -1; list(); $('#again').focus();
+  }
+  function list() {
+    const done = race.karts.filter((k) => k.finish).length; if (done === listed) return; listed = done;
+    $('#rlist').replaceChildren(...race.order.map((k, i) => {
+      const li = document.createElement('li'); if (k.index === race.player) li.className = 'me';
+      const b = document.createElement('b'), n = document.createElement('span'), t = document.createElement('span'); b.textContent = String(i + 1); n.textContent = k.racer.name; t.textContent = k.finish ? fmt(k.finish) : '走行中';
+      li.append(b, faces[k.index].cloneNode(), n, t); return li;
+    }));
+  }
+
+  // ── 描画への反映 ──
+  function sync(k: Kart, m: KartModel, dt: number) {
+    const spin = k.spin > 0 ? (1.15 - k.spin) / 1.15 * Math.PI * 4 : 0;
+    m.root.position.set(k.x, k.y, k.z);
+    // 坂に合わせた傾き
+    const a = track.at(k.proj.s + 1.5), b = track.at(k.proj.s - 1.5), dir = Math.cos(angleDiff(k.h, k.proj.tx || k.proj.tz ? Math.atan2(k.proj.tx, k.proj.tz) : 0));
+    const ramp = track.rampHeight(k.proj.s, k.proj.d) > 0 ? 0.22 : 0;
+    const pitch = k.grounded ? -Math.atan2(a.y - b.y, 3) * dir - ramp : THREE.MathUtils.clamp(-k.vy * 0.035, -0.3, 0.3);
+    m.root.rotation.order = 'YXZ'; m.root.rotation.y = k.h - k.slip * 1.6 + spin; m.root.rotation.x += (pitch - m.root.rotation.x) * Math.min(1, dt * 12);
+    m.tilt.rotation.z = k.steer * 0.05 + k.drift * 0.07; m.tilt.position.y = Math.sin(time * 34 + k.index) * 0.012 * Math.min(1, k.speed / 8);
+    if (k.tricked) m.tilt.rotation.y += dt * 11; else m.tilt.rotation.y = 0;
+    m.head.rotation.set(Math.sin(time * 9 + k.index) * 0.03, -k.steer * 0.4 - k.drift * 0.2, Math.sin(time * 5 + k.index * 2) * 0.05 + k.steer * 0.12);
+    for (const w of m.wheels) w.rotation.x += k.speed * dt / 0.34; for (const f of m.front) f.rotation.y = -k.steer * 0.42;
+    m.shield.visible = k.shield > 0 && (k.shield > 2 || Math.sin(time * 18) > -0.3); m.shield.rotation.y = time;
+    m.flame.visible = k.boost > 0; m.flame.scale.set(1, 1, 0.8 + Math.random() * 0.4);
+    const squash = k.slow > 0 ? 0.86 : 1; m.root.scale.y += (squash - m.root.scale.y) * Math.min(1, dt * 10);
+    // 煙：溜めの段階で色が変わる
+    if (k.grounded && (k.drift || (k.offroad && k.speed > 9)) && Math.random() < dt * 60) for (const x of [-0.8, 0.8]) {
+      const c = !k.drift ? '#c9a066' : ['#f4e6d4', '#ffc94a', '#ff7fa2', '#e4452f'][k.tier];
+      const rx = -Math.cos(m.root.rotation.y), rz = Math.sin(m.root.rotation.y), f = m.root.rotation.y;
+      fx.emit(k.x + rx * x - Math.sin(f) * 1.1, k.y + 0.25, k.z + rz * x - Math.cos(f) * 1.1, c, 0.35 + k.tier * 0.1, 0.45, 1.1 + k.tier * 0.4, 0.7);
+    }
+  }
+
+  const resize = () => {
+    const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, 2) * quality; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; fx.setHeight(h * pr * 0.85);
+  };
+  // 重い端末では解像度を自動で下げる
+  let quality = 1, slowT = 0;
+  addEventListener('resize', resize); resize();
+
+  function step(dt: number) {
+    time += dt;
+    if (state === 'select') return;
+    // 物理は細かく分けて計算し、低フレームレートでも挙動を保つ
+    const c = input.read(state === 'race' && race.running), steps = Math.max(1, Math.ceil(dt * 60 - 0.01));
+    for (let i = 0; i < steps; i++) { race.update(dt / steps, c); c.item = false; }
+    race.karts.forEach((k, i) => sync(k, models[i], dt));
+    race.bags.forEach((b, i) => { const m = bagMeshes[i]; m.visible = b.off <= 0; m.rotation.y = time * 1.6 + i; m.position.y = b.y + 1.3 + Math.sin(time * 3 + i) * 0.14; });
+    const live = new Set(race.shots.map((s) => s.id));
+    for (const [id, m] of shotMeshes) if (!live.has(id)) { scene.remove(m); shotMeshes.delete(id); }
+    for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); scene.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }
+    if (howlT > 0) { howlT -= dt; const q = 1 - howlT / 0.7; howlRing.visible = howlT > 0; howlRing.scale.setScalar(1 + q * HOWL_RADIUS); (howlRing.material as THREE.MeshBasicMaterial).opacity = 1 - q; }
+    world.update(time); fx.update(dt); cameraStep(dt);
+    if (state === 'race') {
+      const me = race.karts[race.player]; hud.update(race, LAPS);
+      sound.engine(me.speed, !me.finish, me.boost > 0); $('#flash').style.opacity = me.boost > 0 ? '1' : '0';
+      if (me.finish && (finishT += dt) > 2.6) results();
+    } else { $('#flash').style.opacity = '0'; if (state === 'result') list(); }
+  }
+
+  function cameraStep(dt: number) {
+    const k = race.karts[Math.max(0, race.player)], wide = camera.aspect < 0.8 ? 1.25 : 1;
+    let fov = 62;
+    if (state === 'race' && !k.finish) {
+      camH += angleDiff(k.h, camH) * Math.min(1, dt * 6.5);
+      const d = 7.4 * wide, ty = k.y + 3.7 * wide;
+      camPos.set(k.x - Math.sin(camH) * d, camPos.y + (ty - camPos.y) * Math.min(1, dt * 9), k.z - Math.cos(camH) * d);
+      look.set(k.x + Math.sin(camH) * 7, camPos.y - 1.9 * wide, k.z + Math.cos(camH) * 7);
+      if (k.boost > 0) fov = 73;
+    } else {
+      // タイトルと結果では犬の正面から
+      const a = k.h + (state === 'title' ? -0.55 + Math.sin(time * 0.25) * 0.35 : 0.5 + Math.sin(time * 0.4) * 0.3), d = (state === 'title' ? 7.8 : 6.4) * wide;
+      const q = Math.min(1, dt * 5), side = state === 'title' ? -1.7 : state === 'result' ? 1.7 : 0, s = camera.aspect > 1 ? side : 0;
+      const px = k.x + Math.sin(a) * d, pz = k.z + Math.cos(a) * d;
+      camPos.x += (px - camPos.x) * q; camPos.z += (pz - camPos.z) * q; camPos.y += (k.y + 2.1 - camPos.y) * q;
+      camPos.x += Math.sin(k.h) * k.speed * dt * (1 - q); camPos.z += Math.cos(k.h) * k.speed * dt * (1 - q);
+      look.set(k.x + Math.cos(a) * s, k.y + 1.6, k.z - Math.sin(a) * s); fov = 55;
+    }
+    shake = Math.max(0, shake - dt * 1.4);
+    camera.position.copy(camPos).add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
+    camera.fov += (fov - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix(); camera.lookAt(look);
+    world.sun.target.position.set(k.x, k.y, k.z); world.sun.position.set(k.x - 55, k.y + 62, k.z + 78);
+  }
+
+  const stageCam = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
+  function render() {
+    if (state !== 'select') { renderer.render(scene, camera); return; }
+    const m = stageModels[pick]; m.root.rotation.y = 0.5 + Math.sin(time * 0.7) * 0.75; m.head.rotation.z = Math.sin(time * 2.2) * 0.12; m.head.rotation.x = Math.sin(time * 1.3) * 0.06;
+    stageCam.aspect = innerWidth / innerHeight; const port = stageCam.aspect < 0.8;
+    stageCam.position.set(0, 2.4, port ? 17 : 10.5); stageCam.lookAt(0, 1.4, 0);
+    const w = innerWidth, h = innerHeight; stageCam.setViewOffset(w, h, port ? -w * 0.17 : -w * 0.13, h * (port ? 0.135 : 0.17), w, h); stageCam.updateProjectionMatrix(); renderer.render(stage, stageCam);
+  }
+
+  newRace(-1); show('title');
+  // 商店街を出たあたりからデモを始める
+  for (let i = 0; i < 240; i++) race!.update(1 / 60, input.read(false));
+  let last = performance.now();
+  const frame = (now: number) => {
+    const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+    if (!paused && dt > 0) { step(dt); render(); }
+    slowT = raw > 0.026 && raw < 0.5 && !paused ? slowT + raw : Math.max(0, slowT - raw * 2);
+    if (slowT > 2.5 && quality > 0.5) { quality -= 0.17; slowT = 0; resize(); }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  if (import.meta.env.DEV) Object.assign(window, { game: { get race() { return race; }, step, render, results, get state() { return state; } } });
+}
+
+boot().catch((e) => {
+  console.error(e);
+  const p = document.createElement('p'); p.style.cssText = 'position:fixed;inset:auto 16px 16px;background:#fff3dc;padding:16px;border-radius:12px;z-index:9';
+  p.textContent = '3D表示を開始できませんでした。別のブラウザか、WebGLを有効にした環境で開いてください。'; document.body.append(p);
+});
