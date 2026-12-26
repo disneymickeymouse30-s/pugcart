@@ -2,20 +2,46 @@ import type { RaceEvent } from './race';
 
 /** 効果音も曲もすべてその場で合成する。曲はこのゲームのための自作フレーズ */
 const note = (n: number) => 440 * 2 ** ((n - 69) / 12);
-// 祭ばやし風。8分音符×16、0は休符
-const LEAD = [
-  [74, 0, 76, 79, 81, 0, 79, 76, 74, 76, 0, 71, 69, 0, 71, 0],
-  [74, 0, 76, 79, 83, 81, 0, 79, 81, 0, 86, 0, 83, 81, 79, 0],
-  [86, 0, 83, 81, 0, 79, 81, 0, 76, 79, 0, 76, 74, 0, 71, 0],
-  [69, 71, 74, 0, 76, 74, 0, 79, 76, 0, 74, 71, 74, 0, 0, 0],
+interface Song { bpm: number; swing: number; wave: OscillatorType; lead: number[][]; roots: number[][] }
+// 8分音符×16が4小節ぶん。0は休符
+const SONGS: Song[] = [
+  { // 商店街：祭ばやし風
+    bpm: 152, swing: 0.08, wave: 'square',
+    lead: [
+      [74, 0, 76, 79, 81, 0, 79, 76, 74, 76, 0, 71, 69, 0, 71, 0],
+      [74, 0, 76, 79, 83, 81, 0, 79, 81, 0, 86, 0, 83, 81, 79, 0],
+      [86, 0, 83, 81, 0, 79, 81, 0, 76, 79, 0, 76, 74, 0, 71, 0],
+      [69, 71, 74, 0, 76, 74, 0, 79, 76, 0, 74, 71, 74, 0, 0, 0],
+    ],
+    roots: [[43, 40], [43, 45], [48, 43], [45, 38]],
+  },
+  { // 棚田：笛がのびやかに歌う、はずむ田植え唄風
+    bpm: 140, swing: 0.24, wave: 'triangle',
+    lead: [
+      [77, 0, 0, 79, 81, 0, 84, 0, 81, 79, 77, 0, 74, 0, 0, 0],
+      [72, 0, 74, 77, 0, 79, 77, 0, 81, 0, 0, 79, 79, 0, 0, 0],
+      [84, 0, 0, 86, 84, 0, 81, 0, 79, 81, 84, 0, 81, 0, 77, 0],
+      [74, 77, 79, 0, 81, 0, 79, 74, 77, 0, 0, 0, 77, 0, 0, 0],
+    ],
+    roots: [[41, 46], [41, 48], [45, 46], [43, 41]],
+  },
+  { // 屋上：短調の夜遊びファンク風
+    bpm: 162, swing: 0.02, wave: 'square',
+    lead: [
+      [69, 0, 0, 72, 0, 71, 0, 67, 69, 0, 76, 0, 74, 72, 0, 0],
+      [77, 0, 76, 0, 72, 0, 69, 0, 71, 0, 0, 74, 0, 76, 0, 0],
+      [81, 0, 0, 79, 0, 76, 0, 77, 76, 0, 72, 0, 74, 0, 76, 0],
+      [72, 71, 69, 0, 68, 0, 71, 0, 69, 0, 0, 0, 64, 0, 68, 0],
+    ],
+    roots: [[45, 45], [41, 43], [38, 45], [40, 45]],
+  },
 ];
-const ROOTS = [[43, 40], [43, 45], [48, 43], [45, 38]];
 
 export class Sound {
   muted = false;
   private ac?: AudioContext; private out!: GainNode; private noise!: AudioBuffer;
   private eng?: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode };
-  private step = 0; private next = 0; private playing = false; private fast = false;
+  private step = 0; private next = 0; private playing = false; private fast = false; private song = 0;
 
   /** ブラウザの制限により、最初の操作で呼ぶ */
   unlock() {
@@ -33,6 +59,8 @@ export class Sound {
   suspend(on: boolean) { if (this.ac) void (on ? this.ac.suspend() : this.ac.resume()); }
   music(on: boolean, fast = false) { this.fast = fast; if (on && !this.playing) { this.step = 0; this.next = 0; } this.playing = on; }
 
+  setSong(i: number) { if (i !== this.song) { this.song = i; this.step = 0; } }
+
   private tone(f0: number, f1: number, t: number, len: number, vol: number, type: OscillatorType = 'square') {
     const ac = this.ac!, o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
@@ -49,17 +77,17 @@ export class Sound {
   private schedule() {
     const ac = this.ac!; if (!this.playing || ac.state !== 'running') return;
     if (this.next < ac.currentTime) this.next = ac.currentTime + 0.05;
-    const dur = 60 / (this.fast ? 176 : 152) / 2;
+    const dur = 60 / (SONGS[this.song].bpm * (this.fast ? 1.16 : 1)) / 2;
     while (this.next < ac.currentTime + 0.2) {
-      const t = this.next, bar = Math.floor(this.step / 16) % 4, i = this.step % 16, root = ROOTS[bar][i >> 3];
-      const l = LEAD[bar][i];
-      if (l) { this.tone(note(l), note(l), t, dur * 1.7, 0.075, 'square'); this.tone(note(l + 12), note(l + 12), t, dur, 0.03, 'triangle'); }
+      const t = this.next, bar = Math.floor(this.step / 16) % 4, i = this.step % 16, root = SONGS[this.song].roots[bar][i >> 3];
+      const l = SONGS[this.song].lead[bar][i];
+      if (l) { this.tone(note(l), note(l), t, dur * 1.7, SONGS[this.song].wave === 'square' ? 0.075 : 0.15, SONGS[this.song].wave); this.tone(note(l + 12), note(l + 12), t, dur, 0.03, 'triangle'); }
       if (i % 2 === 0) this.tone(note(root), note(root), t, dur * 1.5, 0.2, 'triangle');
       else for (const c of [12, 19, 24]) this.tone(note(root + c), note(root + c), t, dur * 0.6, 0.026, 'sawtooth');
       if (i % 4 === 0) this.tone(150, 45, t, 0.14, 0.38, 'sine');
       if (i % 8 === 4 || (bar === 3 && i > 12)) this.hiss(t, 0.11, 0.16, 1900);
       this.hiss(t, 0.03, i % 2 ? 0.05 : 0.025, 8000, 'highpass');
-      this.next += dur * (i % 2 ? 0.92 : 1.08); this.step++;
+      this.next += dur * (i % 2 ? 1 - SONGS[this.song].swing : 1 + SONGS[this.song].swing); this.step++;
     }
   }
 
@@ -88,6 +116,8 @@ export class Sound {
       case 'count': if (e.n > 0) this.tone(440, 440, t, 0.22, 0.2); else { this.tone(880, 880, t, 0.55, 0.22); this.bark(1, 0.05); this.bark(1.15, 0.25); } break;
       case 'hop': this.tone(260, 480, t, 0.08, 0.08); break;
       case 'driftBoost': case 'pad': case 'bone': this.hiss(t, 0.55, 0.32, 900); this.tone(220, 760, t, 0.35, 0.1, 'sawtooth'); break;
+      case 'puddle': this.hiss(t, 0.35, 0.3, 1500); this.tone(500, 160, t, 0.2, 0.06, 'sine'); break;
+      case 'vent': this.hiss(t, 0.6, 0.3, 2400); this.tone(240, 1100, t, 0.45, 0.1, 'triangle'); break;
       case 'jump': this.tone(300, 800, t, 0.25, 0.09, 'triangle'); break;
       case 'trick': this.bark(1.35); break;
       case 'land': case 'wall': case 'bump': this.tone(150, 50, t, 0.14, 0.28, 'sine'); this.hiss(t, 0.08, 0.14, 500); break;

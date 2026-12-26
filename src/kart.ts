@@ -5,7 +5,7 @@ export interface Controls { throttle: number; brake: number; steer: number; drif
 export const noControls = (): Controls => ({ throttle: 0, brake: 0, steer: 0, drift: false, item: false });
 
 export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl';
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
@@ -17,6 +17,7 @@ export class Kart {
   kx = 0; kz = 0;
   grounded = true; launched = false; tricked = false;
   drift = 0; charge = 0; slip = 0; steer = 0;
+  wet = false;
   boost = 0; spin = 0; slow = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -54,6 +55,7 @@ export class Kart {
     if (this.slow > 0) max *= 0.6;
     if (this.boost > 0) max *= 1.34;
     else if (this.offroad && this.grounded) max *= 0.55;
+    if (this.wet && this.boost <= 0) max *= 0.7;
 
     if (spinning) this.speed *= Math.exp(-2.6 * dt);
     else if (c.brake > 0) this.speed = Math.max(-8, this.speed - (this.speed > 0 ? 38 : 14) * dt);
@@ -67,7 +69,7 @@ export class Kart {
     const pressed = c.drift && !this.prevDrift;
     this.prevDrift = c.drift;
     if (pressed && !spinning) {
-      if (this.grounded) { this.vy = 3.6; this.grounded = false; emit('hop'); }
+      if (this.grounded) { this.vy = 3.6 + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
       else if (this.launched && !this.tricked) { this.tricked = true; emit('trick'); }
     }
     if (c.drift && !this.drift && this.grounded && Math.abs(c.steer) > 0.25 && this.speed > 13 && !spinning) {
@@ -82,7 +84,7 @@ export class Kart {
     }
 
     // 旋回（右に切る＝向きの角度が減る）
-    const grip = 1.08 + r.handling * 0.07;
+    const grip = (1.08 + r.handling * 0.07) * (this.wet ? 0.72 : 1);
     const turn = this.drift ? this.drift * 0.7 + this.steer * 0.6 : this.steer;
     const sf = Math.max(-1, Math.min(1, this.speed / 9));
     this.h -= turn * grip * sf * (this.grounded ? 1 : 0.5) * dt;
@@ -141,6 +143,13 @@ export class Kart {
         }
         this.launched = false; this.tricked = false;
       }
+    }
+
+    const wet = this.grounded && track.puddles.some((z) => track.inZone(z, p.s, p.d));
+    if (wet && !this.wet) emit('puddle');
+    this.wet = wet;
+    if (this.grounded && !spinning && track.vents.some((z) => track.inZone(z, p.s, p.d))) {
+      this.vy = 9.5 + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; this.launched = true; this.tricked = false; emit('vent');
     }
 
     if (this.grounded && !spinning && this.boost < 0.6 && track.pads.some((z) => track.inZone(z, p.s, p.d))) {

@@ -6,6 +6,8 @@ export interface Place { p?: V3; r?: V3; s?: V3 | number }
 
 /** 色つきの部品を集めて1つのメッシュにまとめる（描画回数を減らすため） */
 export class Builder {
+  /** low: 数の多い背景用に、球などを粗い形で作る */
+  constructor(private low = false) {}
   private parts: THREE.BufferGeometry[] = [];
   private base = new THREE.Matrix4();
 
@@ -25,10 +27,10 @@ export class Builder {
     this.parts.push(g);
     return this;
   }
-  ball(color: string, p: V3, s: V3 | number, r?: V3) { return this.add(G.ball, color, { p, s, r }); }
+  ball(color: string, p: V3, s: V3 | number, r?: V3) { return this.add(this.low ? LOW.ball : G.ball, color, { p, s, r }); }
   box(color: string, p: V3, s: V3, r?: V3) { return this.add(G.box, color, { p, s, r }); }
-  cyl(color: string, p: V3, s: V3, r?: V3) { return this.add(G.cyl, color, { p, s, r }); }
-  cone(color: string, p: V3, s: V3, r?: V3) { return this.add(G.cone, color, { p, s, r }); }
+  cyl(color: string, p: V3, s: V3, r?: V3) { return this.add(this.low ? LOW.cyl : G.cyl, color, { p, s, r }); }
+  cone(color: string, p: V3, s: V3, r?: V3) { return this.add(this.low ? LOW.cone : G.cone, color, { p, s, r }); }
 
   geometry() { const g = mergeGeometries(this.parts); this.parts = []; return g; }
   mesh(mat: THREE.Material, shadow = true) {
@@ -43,6 +45,10 @@ export const G = {
   cyl: new THREE.CylinderGeometry(1, 1, 1, 18),
   cone: new THREE.ConeGeometry(1, 1, 14),
   blob: new THREE.IcosahedronGeometry(1, 1),
+};
+
+const LOW = {
+  ball: new THREE.SphereGeometry(1, 10, 7), cyl: new THREE.CylinderGeometry(1, 1, 1, 8), cone: new THREE.ConeGeometry(1, 1, 8),
 };
 
 export const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });

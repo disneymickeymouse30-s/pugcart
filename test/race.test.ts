@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Kart, noControls } from '../src/kart';
+import { COURSES } from '../src/courses';
 import { LAPS, Race } from '../src/race';
 import { RACERS } from '../src/racers';
 import { Track, WALL_D } from '../src/track';
@@ -7,8 +8,8 @@ import { Track, WALL_D } from '../src/track';
 const DT = 1 / 60;
 function rng(seed: number) { return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; }
 
-describe('コース', () => {
-  const t = new Track();
+describe.each(COURSES)('コース $name', (course) => {
+  const t = new Track(course);
   it('座標の変換が往復で一致する', () => {
     for (let s = 0; s < t.length; s += 13) for (const d of [-9, 0, 6]) {
       const p = t.at(s, d), q = t.project(p.x, p.z);
@@ -20,7 +21,7 @@ describe('コース', () => {
   it('離れた区間どうしの道幅が重ならない', () => {
     for (let i = 0; i < t.n; i += 2) for (let j = i + 40; j < t.n; j += 2) {
       if (t.n - j + i < 40) continue;
-      expect(Math.hypot(t.px[i] - t.px[j], t.pz[i] - t.pz[j])).toBeGreaterThan(WALL_D * 2 + 6);
+      expect(Math.hypot(t.px[i] - t.px[j], t.pz[i] - t.pz[j])).toBeGreaterThan((WALL_D + 5) * 2);
     }
   });
 });
@@ -54,15 +55,36 @@ describe('カート', () => {
   });
 });
 
-describe('レース', () => {
+describe('仕掛け', () => {
+  it('水たまりは減速させ、跳べば避けられる', () => {
+    const t = new Track(COURSES[1]), z = t.puddles[0], d = (z.d0 + z.d1) / 2;
+    const run = (hop: boolean) => {
+      const k = new Kart(RACERS[0], 0), ev: string[] = []; k.place3(t, z.s0 - 6, d); k.speed = 28;
+      for (let i = 0; i < 32; i++) k.update(DT, { ...noControls(), throttle: 1, drift: hop && k.proj.s > z.s0 - 1.3 }, t, (e) => ev.push(e));
+      return { speed: k.speed, ev };
+    };
+    const wet = run(false), dry = run(true);
+    expect(wet.ev).toContain('puddle'); expect(dry.ev).not.toContain('puddle'); expect(wet.speed).toBeLessThan(dry.speed - 3);
+  });
+  it('換気口で跳ね上がり、空中技で着地ブーストになる', () => {
+    const t = new Track(COURSES[2]), z = t.vents[1], k = new Kart(RACERS[0], 0), ev: string[] = [];
+    k.place3(t, z.s0 - 2, 0); k.speed = 28; let top = 0;
+    for (let i = 0; i < 70; i++) { k.update(DT, { ...noControls(), throttle: 1, drift: i === 20 }, t, (e) => ev.push(e)); top = Math.max(top, k.y - k.proj.y); }
+    expect(top).toBeGreaterThan(1.4); expect(ev).toEqual(expect.arrayContaining(['vent', 'trick', 'land'])); expect(k.boost).toBeGreaterThan(0);
+  });
+});
+
+describe.each(COURSES)('レース $name', (course) => {
   it.each([1, 7, 42])('CPU 8匹が3周を完走する (seed %i)', (seed) => {
-    const seen = new Set<string>();
-    const race = new Race(new Track(), -1, (e) => seen.add(e.type), rng(seed));
+    const seen: Record<string, number> = {};
+    const race = new Race(new Track(course), -1, (e) => { seen[e.type] = (seen[e.type] ?? 0) + 1; }, rng(seed));
     for (let i = 0; i < 60 * 240 && race.karts.some((k) => !k.finish); i++) race.update(DT, noControls());
-    const times = race.order.map((k) => k.finish);
-    console.log(seed, race.order.map((k) => `${k.racer.id}:${k.finish.toFixed(1)}`).join(' '));
-    expect(times.every((v) => v > 60 && v < 180)).toBe(true);
-    expect(race.karts.every((k) => k.lapsDone === LAPS)).toBe(true);
-    for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'hit', 'jump']) expect(seen).toContain(e);
+    console.log(course.id, seed, race.order.map((k) => `${k.racer.id}:${k.finish.toFixed(1)}`).join(' '), 'wall', seen.wall, 'hit', seen.hit);
+    expect(race.karts.every((k) => k.lapsDone === LAPS && k.finish > 60 && k.finish < 180)).toBe(true);
+    // CPU が壁にぶつかってばかりいない（1匹1周あたり3回まで）
+    expect(seen.wall ?? 0).toBeLessThan(8 * LAPS * 3);
+    for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
+    if (course.puddles) expect(seen.puddle).toBeGreaterThan(0);
+    if (course.vents) expect(seen.vent).toBeGreaterThan(0);
   });
 });

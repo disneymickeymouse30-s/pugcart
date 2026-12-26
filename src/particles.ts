@@ -25,6 +25,7 @@ export class Particles {
     this.c.set(color).convertLinearToSRGB(); this.col.set([this.c.r, this.c.g, this.c.b, 1], i * 4);
     this.size[i] = size; this.life[i] = this.max[i] = life;
   }
+  clear() { this.life.fill(0); }
   update(dt: number) {
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) { this.col[i * 4 + 3] = 0; continue; }

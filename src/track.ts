@@ -1,15 +1,10 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
+import { COURSES, type Course } from './courses';
 
 export const ROAD_HALF = 7.5;
 export const WALL_D = 11.5;
 
-// x, z, 高さ。始点がスタートライン
 const S = 1.15;
-const CTRL: [number, number, number][] = [
-  [0, -45, 0], [0, 10, 0], [6, 65, 2], [48, 104, 7], [95, 92, 11], [106, 48, 10], [82, 8, 7],
-  [98, -32, 4], [150, -42, 3], [186, -2, 6], [226, -28, 8], [216, -92, 5], [168, -128, 2],
-  [112, -112, 1], [76, -146, 0], [30, -160, 0], [0, -128, 0], [0, -90, 0],
-];
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
 export interface Ramp extends Zone { h: number }
@@ -17,16 +12,22 @@ export interface Projection { i: number; s: number; d: number; y: number; tx: nu
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
 
+const FALLBACK = COURSES[0];
+
 export class Track {
   readonly n = 560;
   readonly length: number;
   readonly px: number[] = []; readonly py: number[] = []; readonly pz: number[] = [];
   readonly tx: number[] = []; readonly tz: number[] = [];
   readonly pads: Zone[]; readonly ramps: Ramp[];
+  /** 水たまり：踏むと減速して滑る。跳べば避けられる */
+  readonly puddles: Zone[];
+  /** 換気口：カートを真上へ跳ね上げる */
+  readonly vents: Zone[];
   readonly bagRows: { s: number; ds: number[] }[];
 
-  constructor() {
-    const curve = new CatmullRomCurve3(CTRL.map(([x, z, y]) => new Vector3(x * S, y, z * S)), true, 'centripetal');
+  constructor(readonly course: Course = FALLBACK) {
+    const curve = new CatmullRomCurve3(course.ctrl.map(([x, z, y]) => new Vector3(x * S, y, z * S)), true, 'centripetal');
     curve.arcLengthDivisions = 3000;
     const pts = curve.getSpacedPoints(this.n);
     for (let i = 0; i < this.n; i++) {
@@ -37,17 +38,12 @@ export class Track {
     }
     this.length = curve.getLength();
     const L = this.length;
-    this.pads = [
-      { s0: L * 0.1, s1: L * 0.1 + 7, d0: -5.5, d1: -0.5 },
-      { s0: L * 0.45, s1: L * 0.45 + 7, d0: 0.5, d1: 5.5 },
-      { s0: L * 0.655, s1: L * 0.655 + 7, d0: -2.5, d1: 2.5 },
-      { s0: L * 0.9, s1: L * 0.9 + 7, d0: 0.5, d1: 5.5 },
-    ];
-    this.ramps = [
-      { s0: L * 0.49, s1: L * 0.49 + 10, d0: -5.5, d1: 5.5, h: 2.3 },
-      { s0: L * 0.955, s1: L * 0.955 + 9, d0: -6, d1: 0, h: 2 },
-    ];
-    this.bagRows = [0.055, 0.25, 0.42, 0.6, 0.8].map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
+    const zone = ([f, len, d0, d1]: [number, number, number, number]): Zone => ({ s0: L * f, s1: L * f + len, d0, d1 });
+    this.pads = course.pads.map(([f, d]) => zone([f, 7, d - 2.5, d + 2.5]));
+    this.ramps = course.ramps.map(([f, len, d0, d1, h]) => ({ ...zone([f, len, d0, d1]), h }));
+    this.puddles = (course.puddles ?? []).map(([f, d]) => zone([f, 6.5, d - 2.4, d + 2.4]));
+    this.vents = (course.vents ?? []).map(([f, d]) => zone([f, 4, d - 2, d + 2]));
+    this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
   wrapS(s: number) { return wrap(s, this.length); }

@@ -7,17 +7,18 @@ import { Particles } from './particles';
 import { HOWL_RADIUS, LAPS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
+import { COURSES } from './courses';
 import { Track } from './track';
-import { $, fmt, Hud } from './ui';
-import { buildWorld, SIGN_TEXT } from './world';
+import { $, drawMap, fmt, Hud } from './ui';
+import { buildWorld, signText, type World } from './world';
 
-type State = 'title' | 'select' | 'race' | 'result';
+type State = 'title' | 'select' | 'course' | 'race' | 'result';
 const LEVELS: [string, number][] = [['のんびり', -0.09], ['ふつう', -0.02], ['本気', 0.03]];
 const store = { get(k: string) { try { return localStorage.getItem('pugcart.' + k); } catch { return null; } }, set(k: string, v: string) { try { localStorage.setItem('pugcart.' + k, v); } catch { /* 保存できない環境 */ } } };
 
 async function boot() {
   // 看板はキャンバスに描くので、先に字体を読んでおく（2秒待ってだめなら標準の字体で描く）
-  await Promise.race([document.fonts.load('40px "Dela Gothic One"', SIGN_TEXT), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
+  await Promise.race([document.fonts.load('40px "Dela Gothic One"', signText()), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
 
   const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('#view'), antialias: true });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -32,14 +33,18 @@ async function boot() {
     const img = new Image(); img.src = renderer.domElement.toDataURL('image/png'); return img;
   });
 
-  const track = new Track(), world = buildWorld(track), scene = world.scene, sound = new Sound();
-  const fx = new Particles(); scene.add(fx.points);
-  const hud = new Hud(track, faces);
-  const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); scene.add(m.root); return m; });
+  const tracks = COURSES.map((c) => new Track(c)), worlds: World[] = [], sound = new Sound();
+  /** 犬やアイテムなど、コースが変わっても使い回すもの */
+  const actors = new THREE.Group();
+  let course = Math.max(0, COURSES.findIndex((c) => c.id === store.get('course')));
+  let track = tracks[course], world: World;
+  const fx = new Particles(); actors.add(fx.points);
+  const hud = new Hud(faces);
+  const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); actors.add(m.root); return m; });
   const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
   const shotMeshes = new Map<number, THREE.Mesh>();
   const howlRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3dc', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
-  howlRing.visible = false; scene.add(howlRing); let howlT = 0;
+  howlRing.visible = false; actors.add(howlRing); let howlT = 0;
 
   // 選択画面の舞台
   const stage = new THREE.Scene(); stage.background = new THREE.Color('#f6b26b');
@@ -48,27 +53,33 @@ async function boot() {
   const halo = new THREE.Mesh(new THREE.CircleGeometry(4.6, 64), new THREE.MeshBasicMaterial({ color: '#ffd98a' })); halo.position.set(0, 1.7, -5); stage.add(halo);
   const stageModels = RACERS.map((r) => { const m = makeKart(r); m.root.visible = false; stage.add(m.root); return m; });
 
-  let state: State = 'title', paused = false, time = 0, shake = 0, finishT = 0, listed = 0;
+  let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
   let race: Race, bagMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...shotMeshes.values()]) scene.remove(m); shotMeshes.clear();
+    for (const m of [...bagMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
-    bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); scene.add(m); return m; });
+    bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
   };
 
+  const setCourse = (i: number) => {
+    course = i; track = tracks[i]; world = worlds[i] ??= buildWorld(track); world.scene.add(actors);
+    hud.setTrack(track); sound.setSong(i); newRace(-1); flyS = track.length * 0.02;
+  };
+  const bestKey = (i: number) => (i === 0 ? 'best' : `best.${COURSES[i].id}`);
+
   const show = (s: State) => {
     state = s; paused = false; $('#menu').hidden = true;
-    for (const id of ['title', 'select', 'result']) $('#' + id).hidden = id !== s;
+    for (const id of ['title', 'select', 'course', 'result']) $('#' + id).hidden = id !== s;
     $('#hud').hidden = s !== 'race'; if (s !== 'race') sound.engine(0, false, false);
     sound.music(s !== 'race');
   };
-  const toRace = () => { store.set('dog', RACERS[pick].id); store.set('level', String(level)); input.clear(); hud.reset(); newRace(pick); show('race'); (document.activeElement as HTMLElement)?.blur(); };
+  const toRace = () => { store.set('course', COURSES[course].id); store.set('dog', RACERS[pick].id); store.set('level', String(level)); input.clear(); hud.reset(); newRace(pick); show('race'); (document.activeElement as HTMLElement)?.blur(); };
   const setPause = (on: boolean) => {
     if (state !== 'race' || race.karts[pick].finish) return;
     paused = on; $('#menu').hidden = !on; input.clear(); if (on) { sound.engine(0, false, false); $('#resume').focus(); } setTimeout(() => sound.suspend(paused), on ? 120 : 0);
@@ -85,6 +96,8 @@ async function boot() {
       if (e.type === 'hit') { burst(k.x, k.y + 1, k.z, ['#ffc94a', '#fff3dc', '#6b432a'], 22, 0.5, 5); if (mine) shake = 0.7; }
       if (e.type === 'howl') { howlT = 0.7; howlRing.position.set(k.x, k.y + 0.6, k.z); if (me && !mine && me.slow > 0) hud.message('ひるんだ！'); }
       if (e.type === 'land' || e.type === 'wall') burst(k.x, k.y + 0.3, k.z, ['#e8cfa8'], 8, 0.5, 2.5);
+      if (e.type === 'puddle') burst(k.x, k.y + 0.4, k.z, ['#c9f0fa', '#7fc4dc', '#ffffff'], 16, 0.4, 5);
+      if (e.type === 'vent') burst(k.x, k.y + 0.4, k.z, ['#6ff0dc', '#ffffff'], 14, 0.4, 5);
       if (e.type === 'trick') burst(k.x, k.y + 1, k.z, ['#ffc94a', '#ff8fa8', '#fff3dc'], 16, 0.35, 4);
       if (e.type === 'bag') burst(k.x, k.y + 1.2, k.z, ['#e8b96a', '#fff6e2', '#e4452f'], 12, 0.35, 4);
       if (me) {
@@ -109,9 +122,19 @@ async function boot() {
   };
   RACERS.forEach((r, i) => { const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.append(faces[i].cloneNode() as Node, r.name); b.onclick = () => { choose(i); sound.bark(1.35 - r.weight * 0.13); }; $('#cards').append(b); });
   LEVELS.forEach(([n], i) => { const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.textContent = n; b.onclick = () => { level = i; mark('#level', i); sound.click(); }; $('#level').append(b); });
+  COURSES.forEach((c, i) => {
+    const b = document.createElement('button'), cv = document.createElement('canvas'), d = document.createElement('div'), n = document.createElement('b'), t = document.createElement('span'), r = document.createElement('i');
+    b.setAttribute('role', 'radio'); cv.width = cv.height = 160; drawMap(cv.getContext('2d')!, tracks[i], 160, 9); n.textContent = c.name; t.textContent = c.line; d.append(n, t, r); b.append(cv, d);
+    b.onclick = () => { if (i !== course) { setCourse(i); mark('#courses', i); } sound.click(); }; $('#courses').append(b);
+  });
+  const openCourse = (i: number) => {
+    setCourse(i); mark('#courses', i);
+    document.querySelectorAll('#courses i').forEach((e, j) => { const v = Number(store.get(bestKey(j)) ?? 0); e.textContent = v ? `ベストラップ ${fmt(v)}` : 'まだ記録なし'; });
+    show('course');
+  };
   choose(pick); mark('#level', level);
   const click = (id: string, f: () => void) => $(id).addEventListener('click', () => { sound.unlock(); sound.click(); f(); });
-  click('#start', () => show('select')); click('#race', toRace); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
+  click('#start', () => show('select')); click('#race', () => openCourse(course)); click('#go', toRace); click('#back', () => show('select')); click('#next', () => openCourse((course + 1) % COURSES.length)); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
   click('#retry', toRace); click('#again', toRace);
   for (const id of ['#quit', '#change']) click(id, () => { sound.suspend(false); newRace(-1); show('select'); });
   const muteLabel = () => { $('#mute').textContent = sound.muted ? '音を出す' : '音を消す'; };
@@ -121,7 +144,7 @@ async function boot() {
   function results() {
     const me = race.karts[race.player];
     $('#rtitle').textContent = me.place === 1 ? '優勝！' : `${me.place}位でゴール`;
-    const best = Number(store.get('best') ?? 0), rec = !best || me.bestLap < best; if (rec) store.set('best', String(me.bestLap));
+    const best = Number(store.get(bestKey(course)) ?? 0), rec = !best || me.bestLap < best; if (rec) store.set(bestKey(course), String(me.bestLap));
     $('#rsub').textContent = `ベストラップ ${fmt(me.bestLap)}${rec ? '（新記録）' : `　自己記録 ${fmt(best)}`}`;
     show('result'); listed = -1; list(); $('#again').focus();
   }
@@ -163,7 +186,7 @@ async function boot() {
   };
   // 重い端末では解像度を自動で下げる
   let quality = 1, slowT = 0;
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', () => { resize(); if (world) render(); }); resize();
 
   function step(dt: number) {
     time += dt;
@@ -174,8 +197,8 @@ async function boot() {
     race.karts.forEach((k, i) => sync(k, models[i], dt));
     race.bags.forEach((b, i) => { const m = bagMeshes[i]; m.visible = b.off <= 0; m.rotation.y = time * 1.6 + i; m.position.y = b.y + 1.3 + Math.sin(time * 3 + i) * 0.14; });
     const live = new Set(race.shots.map((s) => s.id));
-    for (const [id, m] of shotMeshes) if (!live.has(id)) { scene.remove(m); shotMeshes.delete(id); }
-    for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); scene.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }
+    for (const [id, m] of shotMeshes) if (!live.has(id)) { actors.remove(m); shotMeshes.delete(id); }
+    for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); actors.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }
     if (howlT > 0) { howlT -= dt; const q = 1 - howlT / 0.7; howlRing.visible = howlT > 0; howlRing.scale.setScalar(1 + q * HOWL_RADIUS); (howlRing.material as THREE.MeshBasicMaterial).opacity = 1 - q; }
     world.update(time); fx.update(dt); cameraStep(dt);
     if (state === 'race') {
@@ -186,6 +209,13 @@ async function boot() {
   }
 
   function cameraStep(dt: number) {
+    if (state === 'course') {
+      // コースの上空をなめるように飛ぶ
+      flyS += dt * 24; const p = track.at(flyS, Math.sin(time * 0.3) * 5), q = track.at(flyS + 34);
+      camPos.set(p.x, p.y + 11, p.z); look.set(q.x, q.y + (camera.aspect > 1 ? -4 : -8), q.z);
+      camera.position.copy(camPos); camera.fov = 66; camera.updateProjectionMatrix(); camera.lookAt(look);
+      world.sun.target.position.set(q.x, q.y, q.z); world.sun.position.copy(world.sun.target.position).add(world.light); return;
+    }
     const k = race.karts[Math.max(0, race.player)], wide = camera.aspect < 0.8 ? 1.25 : 1;
     let fov = 62;
     if (state === 'race' && !k.finish) {
@@ -206,19 +236,19 @@ async function boot() {
     shake = Math.max(0, shake - dt * 1.4);
     camera.position.copy(camPos).add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix(); camera.lookAt(look);
-    world.sun.target.position.set(k.x, k.y, k.z); world.sun.position.set(k.x - 55, k.y + 62, k.z + 78);
+    world.sun.target.position.set(k.x, k.y, k.z); world.sun.position.set(k.x + world.light.x, k.y + world.light.y, k.z + world.light.z);
   }
 
   const stageCam = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
   function render() {
-    if (state !== 'select') { renderer.render(scene, camera); return; }
+    if (state !== 'select') { renderer.render(world.scene, camera); return; }
     const m = stageModels[pick]; m.root.rotation.y = 0.5 + Math.sin(time * 0.7) * 0.75; m.head.rotation.z = Math.sin(time * 2.2) * 0.12; m.head.rotation.x = Math.sin(time * 1.3) * 0.06;
     stageCam.aspect = innerWidth / innerHeight; const port = stageCam.aspect < 0.8;
     stageCam.position.set(0, 2.4, port ? 17 : 10.5); stageCam.lookAt(0, 1.4, 0);
     const w = innerWidth, h = innerHeight; stageCam.setViewOffset(w, h, port ? -w * 0.17 : -w * 0.13, h * (port ? 0.135 : 0.17), w, h); stageCam.updateProjectionMatrix(); renderer.render(stage, stageCam);
   }
 
-  newRace(-1); show('title');
+  setCourse(course); show('title');
   // 商店街を出たあたりからデモを始める
   for (let i = 0; i < 240; i++) race!.update(1 / 60, input.read(false));
   let last = performance.now();
@@ -226,12 +256,12 @@ async function boot() {
     const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
     if (!paused && dt > 0) { step(dt); render(); }
     slowT = raw > 0.026 && raw < 0.5 && !paused ? slowT + raw : Math.max(0, slowT - raw * 2);
-    if (slowT > 2.5 && quality > 0.5) { quality -= 0.17; slowT = 0; resize(); }
+    if (slowT > 2.5 && quality > 0.5) { quality -= 0.17; slowT = 0; resize(); render(); }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { get race() { return race; }, step, render, results, get state() { return state; } } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { get race() { return race; }, get info() { return renderer.info.render; }, setCourse, step, render, results, get state() { return state; } } });
 }
 
 boot().catch((e) => {

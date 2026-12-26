@@ -32,14 +32,25 @@ export function drawItem(g: CanvasRenderingContext2D, id: ItemId | null) {
   g.restore();
 }
 
+/** コースの全体図。スタート直線で上が進行方向 */
+export function drawMap(g: CanvasRenderingContext2D, t: Track, size: number, w: number) {
+  const x0 = Math.min(...t.px), x1 = Math.max(...t.px), z0 = Math.min(...t.pz), z1 = Math.max(...t.pz), sc = size * 0.79 / Math.max(x1 - x0, z1 - z0);
+  const P = (x: number, z: number): [number, number] => [size / 2 - (x - (x0 + x1) / 2) * sc, size / 2 - (z - (z0 + z1) / 2) * sc];
+  g.lineJoin = 'round';
+  for (const [k, c] of [[1.7, '#33201f'], [1, '#fff3dc']] as [number, string][]) {
+    g.beginPath(); for (let i = 0; i < t.n; i += 5) g.lineTo(...P(t.px[i], t.pz[i])); g.closePath(); g.lineWidth = w * k; g.strokeStyle = c; g.stroke();
+  }
+  const [sx, sy] = P(t.px[0], t.pz[0]); g.fillStyle = '#e4452f'; g.fillRect(sx - w * 0.8, sy - w / 4, w * 1.6, w / 2);
+  return P;
+}
+
 export class Hud {
   private itemG = $<HTMLCanvasElement>('#item canvas').getContext('2d')!;
   private mapG = $<HTMLCanvasElement>('#map').getContext('2d')!;
-  private shown = ''; private pos = 0; private box: number[];
+  private shown = ''; private pos = 0; private track!: Track;
 
-  constructor(private track: Track, private faces: HTMLImageElement[]) {
-    this.box = [Math.min(...track.px), Math.max(...track.px), Math.min(...track.pz), Math.max(...track.pz)];
-  }
+  constructor(private faces: HTMLImageElement[]) {}
+  setTrack(track: Track) { this.track = track; }
 
   message(t: string) { const m = $('#msg'); m.textContent = t; m.classList.remove('show'); void m.offsetWidth; m.classList.add('show'); }
   reset() { this.shown = ''; this.pos = 0; $('#msg').classList.remove('show'); }
@@ -57,14 +68,7 @@ export class Hud {
     const key = `${id}${k.roulette > 0}`;
     if (key !== this.shown) { this.shown = key; drawItem(this.itemG, id); $('#item span').textContent = k.item ? ITEM_NAMES[k.item] : ''; }
 
-    const g = this.mapG, [x0, x1, z0, z1] = this.box, sc = 236 / Math.max(x1 - x0, z1 - z0);
-    // スタート直線で上が進行方向になる向き
-    const P = (x: number, z: number): [number, number] => [150 - (x - (x0 + x1) / 2) * sc, 150 - (z - (z0 + z1) / 2) * sc];
-    g.clearRect(0, 0, 300, 300); g.lineJoin = 'round';
-    for (const [w, c] of [[22, '#33201f'], [13, '#fff3dc']] as [number, string][]) {
-      g.beginPath(); for (let i = 0; i < this.track.n; i += 5) g.lineTo(...P(this.track.px[i], this.track.pz[i])); g.closePath(); g.lineWidth = w; g.strokeStyle = c; g.stroke();
-    }
-    const [sx, sy] = P(this.track.px[0], this.track.pz[0]); g.fillStyle = '#e4452f'; g.fillRect(sx - 10, sy - 3, 20, 6);
+    const g = this.mapG; g.clearRect(0, 0, 300, 300); const P = drawMap(g, this.track, 300, 13);
     for (const o of [...race.order].reverse()) if (o !== k) this.face(P(o.x, o.z), o.index, 30);
     this.face(P(k.x, k.z), k.index, 46, true);
   }

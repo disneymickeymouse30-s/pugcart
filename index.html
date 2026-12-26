@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PUG CART</title>
-<meta name="claude:search" content="鼻ぺちゃ犬8匹が夕暮れの商店街を走る、ブラウザで遊べるオリジナルの3Dカートレースゲーム。主役はパグ。犬と難易度を選び、ドリフトとアイテムを使って3周を競う。キーボードとスマホのタッチ操作に対応。">
+<meta name="claude:search" content="鼻ぺちゃ犬8匹が夕暮れの商店街、雨上がりの棚田、夜の屋上庭園の3コースを走る、ブラウザで遊べるオリジナルの3Dカートレースゲーム。主役はパグ。犬とコースと難易度を選び、ドリフトとアイテムを使って3周を競う。キーボードとスマホのタッチ操作に対応。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
@@ -26,8 +26,19 @@
     <div id="pick">
       <div id="cards" role="radiogroup" aria-label="犬をえらぶ"></div>
       <div class="row">
+        <button class="go" id="race">この犬にする</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="course" class="screen" hidden>
+    <h2>どこを走る？</h2>
+    <div class="dock">
+      <div id="courses" role="radiogroup" aria-label="コースをえらぶ"></div>
+      <div class="row">
+        <button id="back">犬をかえる</button>
         <div id="level" role="radiogroup" aria-label="難易度"></div>
-        <button class="go" id="race">この犬で走る</button>
+        <button class="go" id="go">レース開始</button>
       </div>
     </div>
   </section>
@@ -58,7 +69,7 @@
 
   <section id="result" class="screen" hidden>
     <div class="panel"><h2 id="rtitle"></h2><p id="rsub"></p><ol id="rlist"></ol>
-      <div class="row"><button class="go" id="again">もう一度走る</button><button id="change">犬をかえる</button></div>
+      <div class="row"><button class="go" id="again">もう一度走る</button><button id="next">次のコースへ</button><button id="change">犬をかえる</button></div>
     </div>
   </section>
 </div>
