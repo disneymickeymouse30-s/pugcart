@@ -19,12 +19,14 @@ export interface Racer {
   /** 1〜5 */
   speed: number; accel: number; handling: number; weight: number;
   color: string; accent: string; look: Look;
+  /** 味付けのりの効果が続く秒数。省略時は NORI_TIME */
+  noriTime?: number;
 }
 
 export const RACERS: Racer[] = [
   {
     id: 'sakichi', name: 'さきち', breed: 'パグ', line: 'いびきは世界一。走りも世界一をめざす、食いしんぼうの主人公。大好物は味付けのり。',
-    speed: 3, accel: 4, handling: 4, weight: 3, color: '#e4452f', accent: '#ffd45c',
+    speed: 3, accel: 4, handling: 4, weight: 3, color: '#e4452f', accent: '#ffd45c', noriTime: 7.5,
     look: { coat: '#e2b77d', mask: '#33251f', chest: '#edcb98', ear: 'fold', earColor: '#2b201c', headW: 1.12, headH: 1, jowl: 1, eye: 1.15, derp: 0.2, lid: 0.12, tongue: true, wrinkles: 3, bodyW: 1.1, accessory: 'scarf', scarf: '#ffd21f' },
   },
   {

@@ -55,6 +55,24 @@ describe('カート', () => {
   });
 });
 
+describe('味付けのり', () => {
+  const eat = (id: string) => {
+    const race = new Race(new Track(), RACERS.findIndex((r) => r.id === id), () => {}, rng(3)), k = race.karts[race.player];
+    race.countdown = 0; k.item = 'nori'; race.update(DT, { ...noControls(), throttle: 1, item: true }); return k;
+  };
+  it('大好物のさきちは、ほかの犬より長く効く', () => {
+    const a = eat('sakichi'), b = eat('bubu');
+    expect(a.item).toBeNull(); expect(b.nori).toBeGreaterThan(4); expect(a.nori).toBeGreaterThan(b.nori + 2);
+  });
+  it('効いている間だけ速く走れる', () => {
+    const t = new Track(), k = new Kart(RACERS[0], 0); k.place3(t, 1, 0); k.speed = k.maxSpeed; k.nori = 1;
+    for (let i = 0; i < 50; i++) k.update(DT, { ...noControls(), throttle: 1 }, t, () => {});
+    expect(k.speed).toBeGreaterThan(k.maxSpeed * 1.08);
+    for (let i = 0; i < 50; i++) k.update(DT, { ...noControls(), throttle: 1 }, t, () => {});
+    expect(k.nori).toBe(0); expect(k.speed).toBeLessThan(k.maxSpeed * 1.02);
+  });
+});
+
 describe('仕掛け', () => {
   it('水たまりは減速させ、跳べば避けられる', () => {
     const t = new Track(COURSES[1]), z = t.puddles[0], d = (z.d0 + z.d1) / 2;
@@ -83,7 +101,7 @@ describe.each(COURSES)('レース $name', (course) => {
     expect(race.karts.every((k) => k.lapsDone === LAPS && k.finish > 60 && k.finish < 180)).toBe(true);
     // CPU が壁にぶつかってばかりいない（1匹1周あたり3回まで）
     expect(seen.wall ?? 0).toBeLessThan(8 * LAPS * 3);
-    for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
+    for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
     if (course.puddles) expect(seen.puddle).toBeGreaterThan(0);
     if (course.vents) expect(seen.vent).toBeGreaterThan(0);
   });

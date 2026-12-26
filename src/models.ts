@@ -4,7 +4,7 @@ import type { Racer } from './racers';
 
 export interface KartModel {
   root: THREE.Group; tilt: THREE.Group; head: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[];
-  shield: THREE.Mesh; flame: THREE.Mesh;
+  shield: THREE.Mesh; flame: THREE.Mesh; nori: THREE.Mesh;
 }
 
 const DARK = '#17110f';
@@ -102,6 +102,9 @@ export function dogHead(r: Racer, mono?: string): THREE.Mesh {
 
 export function shade(hex: string, f: number) { return '#' + new THREE.Color(hex).multiplyScalar(f).getHexString(); }
 
+// のりは反射させると灰色に見えるので、つやのない材質にする
+const noriMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
 export function makeKart(r: Racer): KartModel {
   const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const k = r.look, b = new Builder();
@@ -149,6 +152,10 @@ export function makeKart(r: Racer): KartModel {
 
   const head = new THREE.Group(); head.position.set(0, 1.36, -0.2); head.scale.setScalar(1.12);
   head.add(dogHead(r)); tilt.add(head);
+  // 口にくわえた味付けのり（効果中だけ見せる）
+  const nb = new Builder(); nb.box('#0f2a1a', [0, 0, 0], [0.62, 0.4, 0.025]);
+  for (const [x, y] of [[-0.2, 0.09], [0.05, -0.1], [0.21, 0.07], [-0.1, -0.03]]) nb.ball('#ffe3a3', [x, y, 0.014], [0.018, 0.026, 0.01]);
+  const nori = nb.mesh(noriMat); nori.position.set(0, 0.0, 0.66); nori.rotation.set(-0.35, 0, 0.12); nori.visible = false; head.add(nori);
 
   const wb = new Builder();
   wb.cyl('#2b2624', [0, 0, 0], [0.34, 0.3, 0.34], [0, 0, Math.PI / 2]);
@@ -172,7 +179,7 @@ export function makeKart(r: Racer): KartModel {
   const fb = new Builder();
   for (const x of [-1, 1]) fb.cone('#ffb43a', [x * 0.38, 0.72, -1.95], [0.15, 0.85, 0.15], [-Math.PI / 2, 0, 0]).cone('#fff3b8', [x * 0.38, 0.72, -1.8], [0.085, 0.55, 0.085], [-Math.PI / 2, 0, 0]);
   const flame = fb.mesh(glow, false); flame.visible = false; tilt.add(flame);
-  return { root, tilt, head, wheels, front, shield, flame };
+  return { root, tilt, head, wheels, front, shield, flame, nori };
 }
 
 export function makeBag(): THREE.Mesh {

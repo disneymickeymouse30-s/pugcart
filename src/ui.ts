@@ -3,7 +3,7 @@ import type { Race } from './race';
 import type { Track } from './track';
 
 export const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
-export const ITEM_NAMES: Record<ItemId, string> = { bone: 'ホネブースター', mud: '泥だんご', ball: 'テニスボール', blanket: '毛布シールド', howl: '遠吠え' };
+export const ITEM_NAMES: Record<ItemId, string> = { bone: 'ホネブースター', mud: '泥だんご', ball: 'テニスボール', blanket: '毛布シールド', howl: '遠吠え', nori: '味付けのり' };
 const IDS = Object.keys(ITEM_NAMES) as ItemId[];
 
 export const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
@@ -22,6 +22,14 @@ export function drawItem(g: CanvasRenderingContext2D, id: ItemId | null) {
     circle(0, 2, 36, '#6b432a'); circle(-12, -8, 9, '#8d5f40', false); circle(14, 14, 7, '#4e2f1c', false); circle(16, -14, 5, '#4e2f1c', false); circle(38, -32, 7, '#6b432a'); circle(-40, 28, 6, '#6b432a');
   } else if (id === 'ball') {
     circle(0, 0, 38, '#d3e63c'); g.strokeStyle = '#fffef0'; for (const x of [-46, 46]) { g.beginPath(); g.arc(x, 0, 32, x < 0 ? -0.85 : Math.PI - 0.85, x < 0 ? 0.85 : Math.PI + 0.85); g.stroke(); }
+  } else if (id === 'nori') {
+    // ずらして重ねた2枚と、つや・ごま
+    for (const [x, y, r] of [[9, -7, 0.22], [-6, 6, -0.12]]) {
+      g.save(); g.translate(x, y); g.rotate(r); g.beginPath(); g.roundRect(-25, -35, 50, 70, 5); g.stroke(); g.fillStyle = '#1f3d2c'; g.fill();
+      g.strokeStyle = '#4f8a5c'; g.lineWidth = 4; g.beginPath(); g.moveTo(-13, 14); g.lineTo(13, -20); g.moveTo(-1, 22); g.lineTo(15, 1); g.stroke();
+      g.fillStyle = '#ffe3a3'; for (const [a, b] of [[-14, -20], [2, -4], [-8, 24], [14, 18], [-15, 2]]) { g.beginPath(); g.ellipse(a, b, 2.6, 4, a, 0, 7); g.fill(); }
+      g.restore();
+    }
   } else if (id === 'blanket') {
     g.beginPath(); g.moveTo(-38, 34); g.quadraticCurveTo(-44, -36, 0, -38); g.quadraticCurveTo(44, -36, 38, 34); for (let i = 0; i < 4; i++) g.quadraticCurveTo(38 - i * 19 - 9.5, 46 - (i % 2) * 20, 38 - (i + 1) * 19, 34);
     g.stroke(); g.fillStyle = '#f7a6b8'; g.fill(); g.clip(); g.fillStyle = '#fff3dc'; for (let x = -3; x < 3; x++) for (let y = -3; y < 3; y++) if ((x + y) % 2) g.fillRect(x * 18, y * 18, 18, 18);

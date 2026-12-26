@@ -121,6 +121,7 @@ async function boot() {
         if (mine && e.type === 'wall') shake = Math.max(shake, 0.25);
         if (mine && e.type === 'lap') { hud.message(k.lapsDone === LAPS - 1 ? '最終周！' : `${k.lapsDone + 1}周目`); if (k.lapsDone === LAPS - 1) sound.music(true, true); }
         if (mine && e.type === 'finish') { hud.message('ゴール！'); sound.music(false); sound.engine(0, false, false); }
+        if (mine && e.type === 'nori') hud.message(k.racer.noriTime ? '大好物！' : 'のりのり！');
         if (mine && e.type === 'blocked') hud.message('防いだ！');
       }
     } else if (e.type === 'count') { if (me) { hud.message(e.n ? String(e.n) : 'ワン！'); sound.play(e); if (!e.n) sound.music(true); } }
@@ -213,6 +214,8 @@ async function boot() {
     m.head.rotation.set(Math.sin(time * 9 + k.index) * 0.03, -k.steer * 0.4 - k.drift * 0.2, Math.sin(time * 5 + k.index * 2) * 0.05 + k.steer * 0.12);
     for (const w of m.wheels) w.rotation.x += k.speed * dt / 0.34; for (const f of m.front) f.rotation.y = -k.steer * 0.42;
     m.shield.visible = k.shield > 0 && (k.shield > 2 || Math.sin(time * 18) > -0.3); m.shield.rotation.y = time;
+    m.nori.visible = k.nori > 0 && (k.nori > 1.2 || Math.sin(time * 20) > 0);
+    if (k.nori > 0 && Math.random() < dt * 16) fx.emit(k.x, k.y + 1.7, k.z, Math.random() < 0.7 ? '#2f6b45' : '#ffe3a3', 0.2, 0.6, 1.6, 0.8);
     m.flame.visible = k.boost > 0; m.flame.scale.set(1, 1, 0.8 + Math.random() * 0.4);
     const squash = k.slow > 0 ? 0.86 : 1; m.root.scale.y += (squash - m.root.scale.y) * Math.min(1, dt * 10);
     // 煙：溜めの段階で色が変わる

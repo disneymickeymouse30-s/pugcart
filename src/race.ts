@@ -1,4 +1,4 @@
-import { angleDiff, Kart, noControls, type Controls, type ItemId, type KartEvent } from './kart';
+import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
 import { WALL_D, type Track } from './track';
 
@@ -93,7 +93,7 @@ export class Race {
   private pickItem(k: Kart): ItemId {
     const back = (k.place - 1) / (this.karts.length - 1);
     const w: [ItemId, number][] = [
-      ['blanket', 3 - back * 2], ['mud', 3], ['ball', 2.4], ['bone', 0.8 + back * 4.5], ['howl', back * 2.2],
+      ['blanket', 3 - back * 2], ['mud', 3], ['ball', 2.4], ['nori', 1.6 + back], ['bone', 0.8 + back * 4.5], ['howl', back * 2.2],
     ];
     let r = this.rand() * w.reduce((a, b) => a + b[1], 0);
     for (const [id, v] of w) if ((r -= v) <= 0) return id;
@@ -105,6 +105,7 @@ export class Race {
     this.emit({ type: id, kart: k });
     if (id === 'bone') k.boost = Math.max(k.boost, 1.7);
     else if (id === 'blanket') k.shield = 9;
+    else if (id === 'nori') k.nori = k.racer.noriTime ?? NORI_TIME;
     else if (id === 'howl') {
       for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < HOWL_RADIUS) {
         if (o.shield > 0) { o.shield = 0; this.emit({ type: 'blocked', kart: o }); }

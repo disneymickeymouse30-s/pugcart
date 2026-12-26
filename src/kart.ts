@@ -4,7 +4,10 @@ import { ROAD_HALF, WALL_D, type Projection, type Track } from './track';
 export interface Controls { throttle: number; brake: number; steer: number; drift: boolean; item: boolean }
 export const noControls = (): Controls => ({ throttle: 0, brake: 0, steer: 0, drift: false, item: false });
 
-export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl';
+export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
+
+/** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
+export const NORI_TIME = 5;
 export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
@@ -18,7 +21,7 @@ export class Kart {
   grounded = true; launched = false; tricked = false;
   drift = 0; charge = 0; slip = 0; steer = 0;
   wet = false;
-  boost = 0; spin = 0; slow = 0; shield = 0; immune = 0;
+  boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
   finish = 0; place = 0; bestLap = 0; lapStart = 0; lapsDone = 0;
@@ -46,13 +49,14 @@ export class Kart {
   }
 
   update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
-    for (const k of ['boost', 'spin', 'slow', 'shield', 'immune', 'wallCool'] as const) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool'] as const) this[k] = Math.max(0, this[k] - dt);
     const r = this.racer, spinning = this.spin > 0;
     const steer = spinning ? 0 : c.steer;
     this.steer += (steer - this.steer) * Math.min(1, dt * 10);
 
     let max = this.maxSpeed * this.pace;
     if (this.slow > 0) max *= 0.6;
+    if (this.nori > 0) max *= 1.13;
     if (this.boost > 0) max *= 1.34;
     else if (this.offroad && this.grounded) max *= 0.55;
     if (this.wet && this.boost <= 0) max *= 0.7;
@@ -61,7 +65,7 @@ export class Kart {
     else if (c.brake > 0) this.speed = Math.max(-8, this.speed - (this.speed > 0 ? 38 : 14) * dt);
     else if (this.boost > 0) this.speed += Math.max(0, max - this.speed) * 5 * dt;
     else if (c.throttle > 0) {
-      if (this.speed < max) this.speed += (9 + r.accel * 2.2) * (1.12 - Math.max(0, this.speed) / max) * dt;
+      if (this.speed < max) this.speed += (9 + r.accel * 2.2) * (this.nori > 0 ? 1.6 : 1) * (1.12 - Math.max(0, this.speed) / max) * dt;
     } else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 9 * dt);
     if (this.speed > max) this.speed = Math.max(max, this.speed - 26 * dt);
 

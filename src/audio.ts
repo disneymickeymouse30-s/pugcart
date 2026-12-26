@@ -136,6 +136,7 @@ export class Sound {
       case 'splat': this.hiss(t, 0.2, 0.25, 420); break;
       case 'hit': this.bark(1.7); this.bark(1.5, 0.14); this.tone(500, 90, t, 0.6, 0.12); break;
       case 'blanket': case 'blocked': this.hiss(t, 0.3, 0.14, 2600); this.tone(400, 640, t, 0.25, 0.08, 'triangle'); break;
+      case 'nori': for (const d of [0, 0.09, 0.19]) this.hiss(t + d, 0.05, 0.3, 4200); [784, 988, 1319].forEach((f, i) => this.tone(f, f, t + 0.26 + i * 0.07, 0.13, 0.1)); break;
       case 'howl': this.tone(330, 700, t, 0.4, 0.2, 'sawtooth'); this.tone(700, 420, t + 0.4, 0.9, 0.18, 'sawtooth'); break;
       case 'lap': [660, 880, 1100].forEach((f, i) => this.tone(f, f, t + i * 0.09, 0.16, 0.12)); break;
       case 'finish': [587, 740, 880, 1175, 880, 1175].forEach((f, i) => this.tone(f, f, t + i * 0.13, 0.28, 0.14)); this.bark(1, 0.9); this.bark(1, 1.15); break;
