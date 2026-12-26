@@ -63,12 +63,15 @@ button.go.alt { background: var(--cream); color: var(--ink); } button.go.alt:hov
 @keyframes msg { 0% { opacity: 0; transform: scale(1.7); } 18%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 #pause { position: absolute; right: 18px; top: 16px; width: 48px; padding: 0; pointer-events: auto; display: flex; gap: 5px; align-items: center; justify-content: center; }
 #pause i { width: 6px; height: 18px; background: var(--ink); border-radius: 2px; }
+#swipe { display: none; inset: 0; pointer-events: auto; touch-action: none; } .touch #swipe { display: block; }
+#swipe p { position: absolute; left: 20px; bottom: 44px; width: 9em; font-size: 17px; line-height: 1.4; transition: opacity .3s; } #swipe.on p, #swipe.used p { opacity: 0; }
+#swipe i { position: absolute; width: 172px; height: 48px; margin: -24px 0 0 -86px; border-radius: 24px; background: #33201f66; border: 3px solid #fff3dc99; opacity: 0; pointer-events: none; }
+#swipe.on i { opacity: 1; } #swipe i b { position: absolute; left: 59px; top: -3px; width: 48px; height: 48px; border-radius: 50%; background: var(--cream); border: 3px solid var(--ink); }
 #touch { display: none; } .touch #touch { display: block; }
 #touch button { position: absolute; pointer-events: auto; background: #fff3dcc4; touch-action: none; padding: 0; border-radius: 50%; width: 78px; height: 78px; font-size: 14px; }
-#touch button.on { background: var(--gold); } #touch svg { width: 38px; fill: var(--ink); vertical-align: middle; }
-#touch [data-k=left] { left: 18px; bottom: 26px; } #touch [data-k=right] { left: 112px; bottom: 26px; }
+#touch button.on { background: var(--gold); }
 #touch [data-k=drift] { right: 20px; bottom: 26px; width: 104px; height: 104px; font-size: 16px; }
-#touch [data-k=item] { right: 34px; bottom: 142px; } #touch [data-k=brake] { left: 69px; bottom: 114px; width: 70px; height: 70px; font-size: 13px; }
+#touch [data-k=item] { right: 34px; bottom: 142px; } #touch [data-k=brake] { right: 138px; bottom: 26px; width: 70px; height: 70px; font-size: 13px; }
 .touch #pos { bottom: auto; top: 116px; left: 20px; } .touch #pos b { font-size: 64px; } .touch #speed { display: none; } .touch .keys { display: none; }
 
 #menu, #result { display: grid; place-items: center; padding: 14px; background: #33201f66; }
