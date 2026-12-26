@@ -21,7 +21,7 @@ export interface Racer {
 
 export const RACERS: Racer[] = [
   {
-    id: 'pugmaru', name: 'ぷぐ丸', breed: 'パグ', line: 'いびきは世界一。走りも世界一をめざす、食いしんぼうの主人公。',
+    id: 'sakichi', name: 'さきち', breed: 'パグ', line: 'いびきは世界一。走りも世界一をめざす、食いしんぼうの主人公。',
     speed: 3, accel: 4, handling: 4, weight: 3, color: '#e4452f', accent: '#ffd45c',
     look: { coat: '#e2b77d', mask: '#33251f', chest: '#edcb98', ear: 'fold', earColor: '#2b201c', headW: 1.12, headH: 1, jowl: 1, eye: 1.15, derp: 0.2, lid: 0.12, tongue: true, wrinkles: 3, bodyW: 1.1, accessory: 'scarf' },
   },
