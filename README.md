@@ -3,6 +3,8 @@
 パグの「さきち」と鼻ぺちゃ犬7匹が、オリジナルの3コースを走る3Dカートレースゲームです。
 キャラクター、コース、3Dモデル、効果音、曲はすべてこのゲームのオリジナルで、コードから生成しています。
 
+**遊ぶ：** https://disneymickeymouse30-s.github.io/pugcart/
+
 ## 遊び方
 
 | 操作 | キーボード | スマホ |
@@ -47,7 +49,7 @@
 npm install
 npm run dev      # 開発サーバー
 npm test         # 物理とレース進行のテスト
-npm run build    # dist/index.html に1ファイルで出力
+npm run build    # docs/index.html に1ファイルで出力
 ```
 
 - 犬の性能と見た目：`src/racers.ts`
@@ -55,3 +57,8 @@ npm run build    # dist/index.html に1ファイルで出力
 - コースの色と空：`src/themes.ts`、景色：`src/scene-*.ts`
 - グランプリの得点計算：`src/grandprix.ts`、表彰式：`src/podium.ts`
 - レース進行、アイテム、CPU：`src/race.ts`（描画に依存しない）
+
+### 公開
+
+GitHub Pages が `docs` フォルダを配信します（Settings → Pages → Deploy from a branch → `/docs`）。
+ゲームを直したら `npm run build` を実行し、`docs` もいっしょにコミットしてください。
