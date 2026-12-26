@@ -58,6 +58,10 @@ npm run build    # docs/index.html に1ファイルで出力
 - グランプリの得点計算：`src/grandprix.ts`、表彰式：`src/podium.ts`
 - レース進行、アイテム、CPU：`src/race.ts`（描画に依存しない）
 
+### アイコン
+
+`public` にある画像は `tools/icon.html` がゲームの犬のモデルから描いたものです。
+
 ### 公開
 
 GitHub Pages が `docs` フォルダを配信します（Settings → Pages → Deploy from a branch → `/docs`）。
