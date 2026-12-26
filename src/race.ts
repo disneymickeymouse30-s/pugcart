@@ -27,7 +27,7 @@ export class Race {
   private brains: Brain[]; private lastCount = 4; private shotId = 0; private throttleHeld = 0;
 
   /** player < 0 なら全員CPU（タイトル画面のデモ用） */
-  constructor(readonly track: Track, readonly player: number, readonly emit: (e: RaceEvent) => void, readonly rand = Math.random) {
+  constructor(readonly track: Track, readonly player: number, readonly emit: (e: RaceEvent) => void, readonly rand = Math.random, skills?: number[]) {
     this.karts = RACERS.map((r, i) => new Kart(r, i));
     // プレイヤーは最後尾寄りからスタート
     const grid = this.karts.filter((k) => k.index !== player).sort(() => rand() - 0.5);
@@ -38,7 +38,7 @@ export class Race {
       k.dist = -back;
     });
     this.order = grid;
-    this.brains = this.karts.map(() => ({ lane: (rand() - 0.5) * 9, laneT: rand() * 3, itemT: 1.5, skill: 0.93 + rand() * 0.055 }));
+    this.brains = this.karts.map((k) => ({ lane: (rand() - 0.5) * 9, laneT: rand() * 3, itemT: 1.5, skill: skills?.[k.index] ?? 0.93 + rand() * 0.055 }));
     for (const row of track.bagRows) for (const d of row.ds) {
       const p = track.at(row.s, d); this.bags.push({ s: row.s, d, x: p.x, y: p.y, z: p.z, off: 0 });
     }
@@ -74,6 +74,11 @@ export class Race {
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
+  }
+
+  /** 残りの犬がゴールするまで一気に進める（着順とタイムを確定させる） */
+  settle() {
+    for (let i = 0; i < 60 * 150 && this.karts.some((k) => !k.finish); i++) this.update(1 / 60, noControls());
   }
 
   private checkLap(k: Kart) {

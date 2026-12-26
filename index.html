@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PUG CART</title>
-<meta name="claude:search" content="鼻ぺちゃ犬8匹が夕暮れの商店街、雨上がりの棚田、夜の屋上庭園の3コースを走る、ブラウザで遊べるオリジナルの3Dカートレースゲーム。主役はパグ。犬とコースと難易度を選び、ドリフトとアイテムを使って3周を競う。キーボードとスマホのタッチ操作に対応。">
+<meta name="claude:search" content="鼻ぺちゃ犬8匹が夕暮れの商店街、雨上がりの棚田、夜の屋上庭園の3コースを走る、ブラウザで遊べるオリジナルの3Dカートレースゲーム。主役はパグ。犬とコースと難易度を選び、ドリフトとアイテムを使って3周を競う。3コースの合計点で優勝を決めるグランプリと表彰式つき。キーボードとスマホのタッチ操作に対応。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
@@ -14,8 +14,9 @@
 <div id="ui">
   <section id="title" class="screen">
     <h1><span>PUG</span><span>CART</span></h1>
-    <p class="sub">鼻ぺちゃ商店街 夕やけ杯</p>
-    <button class="go" id="start">レースに出る</button>
+    <p class="sub">鼻ぺちゃ犬の3コース大勝負</p>
+    <div class="row"><button class="go" id="gp">グランプリ</button><button class="go alt" id="start">1レース</button></div>
+    <p class="best" id="gpbest"></p>
     <p class="keys">矢印キー / WASD で運転　Space でドリフト　E でアイテム</p>
   </section>
 
@@ -26,13 +27,14 @@
     <div id="pick">
       <div id="cards" role="radiogroup" aria-label="犬をえらぶ"></div>
       <div class="row">
+        <button id="home">タイトルへ</button>
         <button class="go" id="race">この犬にする</button>
       </div>
     </div>
   </section>
 
   <section id="course" class="screen" hidden>
-    <h2>どこを走る？</h2>
+    <h2 id="chead">どこを走る？</h2>
     <div class="dock">
       <div id="courses" role="radiogroup" aria-label="コースをえらぶ"></div>
       <div class="row">
@@ -60,6 +62,12 @@
     </div>
   </section>
 
+  <section id="table" class="screen" hidden>
+    <div class="panel"><h2 id="thead"></h2><p id="tsub"></p><ol id="tlist" class="list"></ol>
+      <div class="row"><button class="go" id="tnext"></button><button id="tquit">タイトルへ</button></div>
+    </div>
+  </section>
+
   <section id="menu" class="screen" hidden>
     <div class="panel"><h2>ひとやすみ</h2>
       <button class="go" id="resume">つづける</button>
@@ -68,7 +76,7 @@
   </section>
 
   <section id="result" class="screen" hidden>
-    <div class="panel"><h2 id="rtitle"></h2><p id="rsub"></p><ol id="rlist"></ol>
+    <div class="panel"><h2 id="rtitle"></h2><p id="rsub"></p><ol id="rlist" class="list"></ol>
       <div class="row"><button class="go" id="again">もう一度走る</button><button id="next">次のコースへ</button><button id="change">犬をかえる</button></div>
     </div>
   </section>

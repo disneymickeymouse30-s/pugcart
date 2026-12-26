@@ -108,6 +108,14 @@ export class Sound {
     if (!this.ac) return; const t = this.ac.currentTime + delay;
     this.tone(520 * pitch, 190 * pitch, t, 0.13, 0.22, 'sawtooth'); this.hiss(t, 0.09, 0.2, 1100 * pitch);
   }
+  /** 表彰式の短いファンファーレ */
+  fanfare() {
+    if (!this.ac) return; const t = this.ac.currentTime + 0.1;
+    ([[67, 0, 0.16], [71, 0.17, 0.16], [74, 0.34, 0.3], [71, 0.68, 0.14], [76, 0.85, 0.3], [79, 1.19, 0.9]] as number[][]).forEach(([n, d, len]) => {
+      this.tone(note(n), note(n), t + d, len, 0.13); this.tone(note(n - 12), note(n - 12), t + d, len, 0.16, 'triangle'); this.tone(note(n - 5), note(n - 5), t + d, len, 0.05);
+    });
+    for (const d of [1.25, 1.5, 1.62]) this.bark(1 + d * 0.1, d);
+  }
   click() { if (this.ac) this.tone(620, 880, this.ac.currentTime, 0.07, 0.12); }
 
   play(e: RaceEvent) {

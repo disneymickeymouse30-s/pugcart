@@ -47,6 +47,8 @@ export function drawMap(g: CanvasRenderingContext2D, t: Track, size: number, w: 
 export class Hud {
   private itemG = $<HTMLCanvasElement>('#item canvas').getContext('2d')!;
   private mapG = $<HTMLCanvasElement>('#map').getContext('2d')!;
+  /** グランプリの経過など、周回の下に出す1行 */
+  note = '';
   private shown = ''; private pos = 0; private track!: Track;
 
   constructor(private faces: HTMLImageElement[]) {}
@@ -62,7 +64,7 @@ export class Hud {
       const el = $('#pos'); el.firstElementChild!.textContent = String(place);
       if (this.pos) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); } this.pos = place;
     }
-    $('#lap').textContent = `${Math.min(laps, k.lapsDone + 1)}/${laps} 周\n${fmt(k.finish || race.time)}`;
+    $('#lap').textContent = `${Math.min(laps, k.lapsDone + 1)}/${laps} 周\n${fmt(k.finish || race.time)}${this.note && `\n${this.note}`}`;
     $('#speed b').textContent = String(Math.round(Math.abs(k.speed) * 3.1));
     const id = k.roulette > 0 ? IDS[Math.floor(performance.now() / 80) % IDS.length] : k.item;
     const key = `${id}${k.roulette > 0}`;

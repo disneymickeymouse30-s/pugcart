@@ -3,7 +3,9 @@ import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
 import { makeBag, makeKart, makeShot, dogHead, type KartModel } from './models';
+import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
+import { Podium } from './podium';
 import { HOWL_RADIUS, LAPS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
@@ -12,7 +14,7 @@ import { Track } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { buildWorld, signText, type World } from './world';
 
-type State = 'title' | 'select' | 'course' | 'race' | 'result';
+type State = 'title' | 'select' | 'course' | 'table' | 'podium' | 'race' | 'result';
 const LEVELS: [string, number][] = [['のんびり', -0.09], ['ふつう', -0.02], ['本気', 0.03]];
 const store = { get(k: string) { try { return localStorage.getItem('pugcart.' + k); } catch { return null; } }, set(k: string, v: string) { try { localStorage.setItem('pugcart.' + k, v); } catch { /* 保存できない環境 */ } } };
 
@@ -53,6 +55,10 @@ async function boot() {
   const halo = new THREE.Mesh(new THREE.CircleGeometry(4.6, 64), new THREE.MeshBasicMaterial({ color: '#ffd98a' })); halo.position.set(0, 1.7, -5); stage.add(halo);
   const stageModels = RACERS.map((r) => { const m = makeKart(r); m.root.visible = false; stage.add(m.root); return m; });
 
+  const podium = new Podium();
+  /** 開催中のグランプリ。null なら1レースだけ走るモード */
+  let gp: GrandPrix | null = null, gpMode = false;
+
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
@@ -60,7 +66,7 @@ async function boot() {
 
   const newRace = (player: number) => {
     for (const m of [...bagMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
-    race = new Race(track, player, onEvent);
+    race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
     if (player < 0) race.countdown = 0;
@@ -76,10 +82,19 @@ async function boot() {
   const show = (s: State) => {
     state = s; paused = false; $('#menu').hidden = true;
     for (const id of ['title', 'select', 'course', 'result']) $('#' + id).hidden = id !== s;
+    $('#table').hidden = s !== 'table' && s !== 'podium'; $('#retry').hidden = !!gp;
+    $('#quit').textContent = gp ? 'グランプリをやめる' : '犬をえらび直す';
     $('#hud').hidden = s !== 'race'; if (s !== 'race') sound.engine(0, false, false);
-    sound.music(s !== 'race');
+    sound.music(s !== 'race' && s !== 'podium'); if (s === 'title') bestLine();
   };
-  const toRace = () => { store.set('course', COURSES[course].id); store.set('dog', RACERS[pick].id); store.set('level', String(level)); input.clear(); hud.reset(); newRace(pick); show('race'); (document.activeElement as HTMLElement)?.blur(); };
+  const gpKey = () => `gp.${level}`;
+  const bestLine = () => {
+    const v = LEVELS.flatMap(([n], i) => { const p = store.get(`gp.${i}`); return p ? [`${n} ${p}位`] : []; });
+    $('#gpbest').textContent = v.length ? `グランプリ最高順位　${v.join('　')}` : '';
+  };
+  /** コース選択の「レース開始」：グランプリなら第1戦から始める */
+  const startRun = () => { gp = gpMode ? new GrandPrix(COURSES.length, RACERS.length) : null; if (gp) setCourse(0); toRace(); };
+  const toRace = () => { store.set('course', COURSES[course].id); store.set('dog', RACERS[pick].id); store.set('level', String(level)); input.clear(); hud.reset(); newRace(pick); hud.note = gp ? `第${gp.round + 1}戦　${gp.standings().find((r) => r.index === pick)!.total}点` : ''; show('race'); (document.activeElement as HTMLElement)?.blur(); };
   const setPause = (on: boolean) => {
     if (state !== 'race' || race.karts[pick].finish) return;
     paused = on; $('#menu').hidden = !on; input.clear(); if (on) { sound.engine(0, false, false); $('#resume').focus(); } setTimeout(() => sound.suspend(paused), on ? 120 : 0);
@@ -130,23 +145,50 @@ async function boot() {
   const openCourse = (i: number) => {
     setCourse(i); mark('#courses', i);
     document.querySelectorAll('#courses i').forEach((e, j) => { const v = Number(store.get(bestKey(j)) ?? 0); e.textContent = v ? `ベストラップ ${fmt(v)}` : 'まだ記録なし'; });
+    $('#chead').textContent = gpMode ? '3コース連続勝負' : 'どこを走る？'; $('#go').textContent = gpMode ? '第1戦へ' : 'レース開始';
     show('course');
   };
   choose(pick); mark('#level', level);
+  // 選択画面と表彰式は同じ犬のモデルを使い回す
+  const toSelect = () => { gp = null; podium.clear(); for (const m of stageModels) stage.add(m.root); choose(pick); show('select'); };
+  const toTitle = () => { gp = null; if (race.player >= 0) newRace(-1); show('title'); };
   const click = (id: string, f: () => void) => $(id).addEventListener('click', () => { sound.unlock(); sound.click(); f(); });
-  click('#start', () => show('select')); click('#race', () => openCourse(course)); click('#go', toRace); click('#back', () => show('select')); click('#next', () => openCourse((course + 1) % COURSES.length)); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
-  click('#retry', toRace); click('#again', toRace);
-  for (const id of ['#quit', '#change']) click(id, () => { sound.suspend(false); newRace(-1); show('select'); });
+  click('#start', () => { gpMode = false; toSelect(); }); click('#gp', () => { gpMode = true; toSelect(); }); click('#race', () => openCourse(gpMode ? 0 : course)); click('#go', startRun); click('#back', toSelect); click('#home', toTitle); click('#tquit', toTitle); click('#next', () => openCourse((course + 1) % COURSES.length)); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
+  click('#retry', toRace); click('#again', () => { if (gp) standings(); else toRace(); });
+  for (const id of ['#quit', '#change']) click(id, () => { sound.suspend(false); newRace(-1); if (gp) toTitle(); else toSelect(); });
+  click('#tnext', () => { if (gp && !gp.finished) { setCourse(gp.round); toRace(); } else startRun(); });
   const muteLabel = () => { $('#mute').textContent = sound.muted ? '音を出す' : '音を消す'; };
   sound.muted = store.get('mute') === '1'; muteLabel();
   click('#mute', () => { sound.setMuted(!sound.muted); store.set('mute', sound.muted ? '1' : '0'); muteLabel(); });
 
   function results() {
     const me = race.karts[race.player];
-    $('#rtitle').textContent = me.place === 1 ? '優勝！' : `${me.place}位でゴール`;
+    $('#rtitle').textContent = me.place === 1 ? (gp ? '1位でゴール！' : '優勝！') : `${me.place}位でゴール`;
     const best = Number(store.get(bestKey(course)) ?? 0), rec = !best || me.bestLap < best; if (rec) store.set(bestKey(course), String(me.bestLap));
     $('#rsub').textContent = `ベストラップ ${fmt(me.bestLap)}${rec ? '（新記録）' : `　自己記録 ${fmt(best)}`}`;
-    show('result'); listed = -1; list(); $('#again').focus();
+    $('#again').textContent = gp ? '総合順位へ' : 'もう一度走る'; $('#next').hidden = $('#change').hidden = !!gp;
+    show('result'); listed = -1; list(); $('#again').focus({ preventScroll: true });
+  }
+  /** レースの着順を確定させて得点を加え、総合順位を出す。最終戦のあとは表彰式 */
+  function standings() {
+    if (!gp || state !== 'result') return;
+    race.settle(); gp.add(race.order.map((k) => k.index));
+    const rows = gp.standings(), mine = rows.findIndex((r) => r.index === pick), end = gp.finished;
+    $('#thead').textContent = !end ? '総合順位' : mine === 0 ? '総合優勝！' : mine < 3 ? `総合${mine + 1}位で表彰台！` : `総合${mine + 1}位`;
+    const ahead = rows[mine === 0 ? 1 : 0], gap = Math.abs(rows[mine].total - ahead.total);
+    $('#tsub').textContent = end ? `優勝は${RACERS[rows[0].index].name}　難易度 ${LEVELS[level][0]}`
+      : `次は第${gp.round + 1}戦　${COURSES[gp.round].name}（${gap === 0 ? '首位と同点' : mine === 0 ? `2位と${gap}点差` : `首位まで${gap}点`}）`.replace('首位と同点', mine === 0 ? '2位と同点' : '首位と同点');
+    $('#tlist').replaceChildren(...rows.map((r, i) => {
+      const li = document.createElement('li'), b = document.createElement('b'), n = document.createElement('span'), g = document.createElement('em'), t = document.createElement('strong');
+      if (r.index === pick) li.className = 'me'; b.textContent = String(i + 1); n.textContent = RACERS[r.index].name; g.textContent = end ? r.places.map((p) => `${p}位`).join(' ') : `+${r.gained}`; t.textContent = `${r.total}点`;
+      li.append(b, faces[r.index].cloneNode(), n, g, t); return li;
+    }));
+    $('#tnext').textContent = end ? 'もう一度挑戦' : `第${gp.round + 1}戦へ`; $('#tquit').textContent = end ? 'タイトルへ' : 'やめる';
+    if (end) {
+      const best = Number(store.get(gpKey()) ?? 0); if (!best || mine + 1 < best) store.set(gpKey(), String(mine + 1));
+      podium.set(rows.map((r) => stageModels[r.index]), mine); show('podium'); sound.fanfare();
+    } else show('table');
+    $('#tnext').focus({ preventScroll: true }); $('#table .panel').scrollTop = 0;
   }
   function list() {
     const done = race.karts.filter((k) => k.finish).length; if (done === listed) return; listed = done;
@@ -191,6 +233,7 @@ async function boot() {
   function step(dt: number) {
     time += dt;
     if (state === 'select') return;
+    if (state === 'podium') { podium.update(dt); return; }
     // 物理は細かく分けて計算し、低フレームレートでも挙動を保つ
     const c = input.read(state === 'race' && race.running), steps = Math.max(1, Math.ceil(dt * 60 - 0.01));
     for (let i = 0; i < steps; i++) { race.update(dt / steps, c); c.item = false; }
@@ -227,7 +270,7 @@ async function boot() {
     } else {
       // タイトルと結果では犬の正面から
       const a = k.h + (state === 'title' ? -0.55 + Math.sin(time * 0.25) * 0.35 : 0.5 + Math.sin(time * 0.4) * 0.3), d = (state === 'title' ? 7.8 : 6.4) * wide;
-      const q = Math.min(1, dt * 5), side = state === 'title' ? -1.7 : state === 'result' ? 1.7 : 0, s = camera.aspect > 1 ? side : 0;
+      const q = Math.min(1, dt * 5), side = state === 'title' ? -1.7 : state === 'result' || state === 'table' ? 1.7 : 0, s = camera.aspect > 1 ? side : 0;
       const px = k.x + Math.sin(a) * d, pz = k.z + Math.cos(a) * d;
       camPos.x += (px - camPos.x) * q; camPos.z += (pz - camPos.z) * q; camPos.y += (k.y + 2.1 - camPos.y) * q;
       camPos.x += Math.sin(k.h) * k.speed * dt * (1 - q); camPos.z += Math.cos(k.h) * k.speed * dt * (1 - q);
@@ -241,6 +284,7 @@ async function boot() {
 
   const stageCam = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
   function render() {
+    if (state === 'podium') { podium.render(renderer, innerWidth, innerHeight, renderer.domElement.height); return; }
     if (state !== 'select') { renderer.render(world.scene, camera); return; }
     const m = stageModels[pick]; m.root.rotation.y = 0.5 + Math.sin(time * 0.7) * 0.75; m.head.rotation.z = Math.sin(time * 2.2) * 0.12; m.head.rotation.x = Math.sin(time * 1.3) * 0.06;
     stageCam.aspect = innerWidth / innerHeight; const port = stageCam.aspect < 0.8;
@@ -261,7 +305,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { get race() { return race; }, get info() { return renderer.info.render; }, setCourse, step, render, results, get state() { return state; } } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { get race() { return race; }, get info() { return renderer.info.render; }, setCourse, get gp() { return gp; }, step, render, results, get state() { return state; } } });
 }
 
 boot().catch((e) => {
