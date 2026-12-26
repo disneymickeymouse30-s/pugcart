@@ -10,6 +10,8 @@ export interface Look {
   lid: number;
   blaze?: boolean; underbite?: boolean; tongue?: boolean; fluff?: string; beard?: string;
   wrinkles: number; bodyW: number; accessory: Accessory;
+  /** 首に巻くスカーフの色。なければ首輪になる */
+  scarf?: string;
 }
 
 export interface Racer {
@@ -23,7 +25,7 @@ export const RACERS: Racer[] = [
   {
     id: 'sakichi', name: 'さきち', breed: 'パグ', line: 'いびきは世界一。走りも世界一をめざす、食いしんぼうの主人公。',
     speed: 3, accel: 4, handling: 4, weight: 3, color: '#e4452f', accent: '#ffd45c',
-    look: { coat: '#e2b77d', mask: '#33251f', chest: '#edcb98', ear: 'fold', earColor: '#2b201c', headW: 1.12, headH: 1, jowl: 1, eye: 1.15, derp: 0.2, lid: 0.12, tongue: true, wrinkles: 3, bodyW: 1.1, accessory: 'scarf' },
+    look: { coat: '#e2b77d', mask: '#33251f', chest: '#edcb98', ear: 'fold', earColor: '#2b201c', headW: 1.12, headH: 1, jowl: 1, eye: 1.15, derp: 0.2, lid: 0.12, tongue: true, wrinkles: 3, bodyW: 1.1, accessory: 'scarf', scarf: '#ffd21f' },
   },
   {
     id: 'bubu', name: 'ブブ', breed: 'フレンチブルドッグ', line: '大きな耳で風を読む。ただしお尻の重さは読めていない。',
@@ -41,9 +43,9 @@ export const RACERS: Racer[] = [
     look: { coat: '#c98a55', mask: '#f5ece0', chest: '#f7efe4', ear: 'rose', earColor: '#b87845', headW: 1.26, headH: 0.98, jowl: 1.42, eye: 0.84, derp: 0.06, lid: 0.4, blaze: true, underbite: true, wrinkles: 3, bodyW: 1.32, accessory: 'hachimaki' },
   },
   {
-    id: 'sakichiko', name: 'さきちこ', breed: '黒パグ', line: '夜道では目だけが光る、つやつやの黒パグ。曲がり角とおやつには誰よりも敏感。',
+    id: 'sakichiko', name: 'さきちこ', breed: '黒パグ', line: 'さきちの恋人。おそろいのスカーフがお気に入り。でも勝負では手かげんしない。',
     speed: 2, accel: 4, handling: 5, weight: 2, color: '#d8588a', accent: '#fff0d6',
-    look: { coat: '#3b363d', mask: '#211d22', chest: '#4a444c', ear: 'fold', earColor: '#1d191e', headW: 1.1, headH: 0.98, jowl: 0.98, eye: 1.18, derp: 0.24, lid: 0.1, tongue: true, wrinkles: 3, bodyW: 1.06, accessory: 'ribbon' },
+    look: { coat: '#3b363d', mask: '#211d22', chest: '#4a444c', ear: 'fold', earColor: '#1d191e', headW: 1.1, headH: 0.98, jowl: 0.98, eye: 1.18, derp: 0.24, lid: 0.1, tongue: true, wrinkles: 3, bodyW: 1.06, accessory: 'ribbon', scarf: '#e4281f' },
   },
   {
     id: 'monaka', name: 'もなか', breed: 'シーズー', line: '前髪で前が見えていないのに、なぜかコースを外れない。',

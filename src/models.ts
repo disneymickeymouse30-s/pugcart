@@ -137,9 +137,9 @@ export function makeKart(r: Racer): KartModel {
   b.add(new THREE.TorusGeometry(0.1, 0.055, 8, 14, 5), k.coat, { p: [0, 1.0, -0.78], r: [0, Math.PI / 2, 0] }); // くるんとしたしっぽ
   if (k.fluff) for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; b.add(G.blob, i % 2 ? k.fluff : k.coat, { p: [Math.cos(a) * 0.42, 1.28, -0.28 + Math.sin(a) * 0.32], s: 0.2 }); }
   // 首輪まわり
-  if (k.accessory === 'scarf') {
-    b.add(new THREE.TorusGeometry(0.31, 0.1, 8, 20), '#ffd21f', { p: [0, 1.38, -0.25], r: [Math.PI / 2, 0, 0] });
-    b.ball('#ffd21f', [0.2, 1.36, -0.72], [0.09, 0.07, 0.34], [0.12, -0.3, 0]).ball('#e8ae12', [-0.02, 1.3, -0.76], [0.08, 0.06, 0.3], [-0.1, 0.25, 0]);
+  if (k.scarf) {
+    b.add(new THREE.TorusGeometry(0.31, 0.1, 8, 20), k.scarf, { p: [0, 1.38, -0.25], r: [Math.PI / 2, 0, 0] });
+    b.ball(k.scarf, [0.2, 1.36, -0.72], [0.09, 0.07, 0.34], [0.12, -0.3, 0]).ball(shade(k.scarf, 0.78), [-0.02, 1.3, -0.76], [0.08, 0.06, 0.3], [-0.1, 0.25, 0]);
   } else {
     b.add(new THREE.TorusGeometry(0.31, 0.05, 8, 20), r.color, { p: [0, 1.38, -0.25], r: [Math.PI / 2, 0, 0] });
     if (k.accessory === 'bowtie') { for (const x of [-1, 1]) b.cone('#e4452f', [x * 0.11, 1.28, 0.14], [0.1, 0.2, 0.05], [0, 0, x * Math.PI / 2]); b.ball('#ffd45c', [0, 1.28, 0.16], 0.045); }
