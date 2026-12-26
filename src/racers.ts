@@ -41,9 +41,9 @@ export const RACERS: Racer[] = [
     look: { coat: '#c98a55', mask: '#f5ece0', chest: '#f7efe4', ear: 'rose', earColor: '#b87845', headW: 1.26, headH: 0.98, jowl: 1.42, eye: 0.84, derp: 0.06, lid: 0.4, blaze: true, underbite: true, wrinkles: 3, bodyW: 1.32, accessory: 'hachimaki' },
   },
   {
-    id: 'mofuhime', name: 'モフ姫', breed: 'ペキニーズ', line: '毛量で空気抵抗は最大級。気位の高さで全部カバーする。',
+    id: 'sakichiko', name: 'さきちこ', breed: '黒パグ', line: '夜道では目だけが光る、つやつやの黒パグ。曲がり角とおやつには誰よりも敏感。',
     speed: 2, accel: 4, handling: 5, weight: 2, color: '#d8588a', accent: '#fff0d6',
-    look: { coat: '#d99a58', mask: '#3b2a24', chest: '#f0cc98', ear: 'drop', earColor: '#a86a38', headW: 1.14, headH: 0.92, jowl: 0.9, eye: 1.08, derp: 0.24, lid: 0.18, fluff: '#e8b373', wrinkles: 1, bodyW: 1.16, accessory: 'ribbon' },
+    look: { coat: '#3b363d', mask: '#211d22', chest: '#4a444c', ear: 'fold', earColor: '#1d191e', headW: 1.1, headH: 0.98, jowl: 0.98, eye: 1.18, derp: 0.24, lid: 0.1, tongue: true, wrinkles: 3, bodyW: 1.06, accessory: 'ribbon' },
   },
   {
     id: 'monaka', name: 'もなか', breed: 'シーズー', line: '前髪で前が見えていないのに、なぜかコースを外れない。',

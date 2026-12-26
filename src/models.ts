@@ -28,6 +28,9 @@ export function dogHead(r: Racer, mono?: string): THREE.Mesh {
   if (k.tongue) b.ball(c('#ee7f8d'), [0.05, my - 0.2 * j, 0.47], [0.075, 0.13, 0.03], [-0.2, 0, 0.1]);
   if (k.underbite) for (const x of [-1, 1]) b.cone(c('#fffaf0'), [x * 0.12 * j, my - 0.09 * j, 0.53], [0.035, 0.1, 0.03]);
 
+  // 黒い毛では、暗いひだが見えないので明るくする
+  const hsl = { h: 0, s: 0, l: 0 }; new THREE.Color(k.coat).getHSL(hsl, THREE.SRGBColorSpace);
+  const fold = shade(k.coat, hsl.l < 0.3 ? 2.4 : 0.5);
   // 額のシワ（頭の丸みに沿わせた山なりのひだ）と、困り眉
   for (let i = 0; i < k.wrinkles; i++) {
     const y0 = 0.1 + i * 0.095, half = 0.19 + i * 0.035, pts: THREE.Vector3[] = [];
@@ -35,7 +38,7 @@ export function dogHead(r: Racer, mono?: string): THREE.Mesh {
       const x = q / 4 * half, y = y0 + 0.07 * (1 - (q / 4) ** 2);
       pts.push(new THREE.Vector3(x, Y + y, 0.5 * Math.sqrt(Math.max(0.05, 1 - (x / W) ** 2 - (y / H) ** 2)) - 0.012));
     }
-    b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.024, 6), c(shade(k.coat, 0.5)));
+    b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.024, 6), c(fold));
   }
   if (k.wrinkles > 1) for (const x of [-1, 1]) b.ball(c(shade(k.coat, 0.9)), [x * 0.25 * k.headW, Y + 0.2 * k.headH, 0.36], [0.13, 0.05, 0.07], [0, 0, -x * 0.45]);
 
