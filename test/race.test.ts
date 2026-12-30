@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { Kart, noControls } from '../src/kart';
 import { COURSES } from '../src/courses';
 import { LAPS, Race } from '../src/race';
@@ -92,7 +92,47 @@ describe('仕掛け', () => {
   });
 });
 
+describe('続きの3コースの仕掛け', () => {
+  const byId = (id: string) => new Track(COURSES.find((c) => c.id === id));
+  it('横風は風下へ流し、区間を出るとやむ', () => {
+    const t = byId('norihama');
+    for (const z of t.winds) {
+      const k = new Kart(RACERS[0], 0); k.place3(t, z.s0 + 1, 0); const h = k.h;
+      for (let i = 0; i < 40; i++) { k.update(DT, noControls(), t, () => {}); k.h = h; }
+      expect(k.proj.d * Math.sign(z.force)).toBeGreaterThan(1.5);
+      k.place3(t, z.s1 + 3, 0); k.update(DT, noControls(), t, () => {}); expect(k.wind).toBe(0);
+    }
+  });
+  it('凍った道は曲がりにくいが、ドリフトが早くたまる', () => {
+    const t = byId('onsen'), z = t.ice[1];
+    const run = (s: number, drift: boolean) => {
+      const k = new Kart(RACERS[0], 0); k.place3(t, s, 0); k.speed = 20; const h = k.h;
+      for (let i = 0; i < 30; i++) k.update(DT, { ...noControls(), throttle: 1, steer: 0.6, drift: drift && i > 1 }, t, () => {});
+      return { turn: Math.abs(k.h - h), charge: k.charge };
+    };
+    expect(run(z.s0 + 2, false).turn).toBeLessThan(run(z.s0 - 40, false).turn * 0.75);
+    const k = new Kart(RACERS[0], 0); k.drift = 1; k.speed = 20; k.place3(t, z.s0 + 2, 0); (k as unknown as { prevDrift: boolean }).prevDrift = true;
+    const n = new Kart(RACERS[0], 0); n.drift = 1; n.speed = 20; n.place3(t, z.s0 - 40, 0); (n as unknown as { prevDrift: boolean }).prevDrift = true;
+    for (let i = 0; i < 30; i++) for (const q of [k, n]) q.update(DT, { ...noControls(), throttle: 1, drift: true }, t, () => {});
+    expect(k.charge).toBeGreaterThan(n.charge * 1.4);
+  });
+  it('岩に当たるとスリップし、毛布があれば防ぐ', () => {
+    const t = byId('kaseki'), r = t.rocks[0];
+    for (const shield of [0, 5]) {
+      const ev: string[] = [], race = new Race(t, 0, (e) => ev.push(e.type), rng(3)), k = race.karts[0];
+      race.countdown = 0; k.place3(t, r.s, t.rockD(r, 0)); k.shield = shield; race.update(DT, noControls());
+      expect(ev).toContain(shield ? 'blocked' : 'hit'); expect(k.spin > 0).toBe(!shield);
+    }
+  });
+  it('岩がどこにいても、よけて通れる幅がある', () => {
+    const t = byId('kaseki');
+    for (const r of t.rocks) for (let s = 0; s < 8; s += 0.1) expect(Math.abs(t.rockD(r, s))).toBeLessThanOrEqual(8);
+  });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
+  const used = new Set<string>();
+  afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
   it.each([1, 7, 42])('CPU 8匹が3周を完走する (seed %i)', (seed) => {
     const seen: Record<string, number> = {};
     const race = new Race(new Track(course), -1, (e) => { seen[e.type] = (seen[e.type] ?? 0) + 1; }, rng(seed));
@@ -101,8 +141,11 @@ describe.each(COURSES)('レース $name', (course) => {
     expect(race.karts.every((k) => k.lapsDone === LAPS && k.finish > 60 && k.finish < 180)).toBe(true);
     // CPU が壁にぶつかってばかりいない（1匹1周あたり3回まで）
     expect(seen.wall ?? 0).toBeLessThan(8 * LAPS * 3);
-    for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
+    for (const e of Object.keys(seen)) used.add(e);
+    for (const e of ['bag', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
     if (course.puddles) expect(seen.puddle).toBeGreaterThan(0);
+    if (course.winds) expect(seen.wind).toBeGreaterThan(0);
+    if (course.ice) expect(seen.ice).toBeGreaterThan(0);
     if (course.vents) expect(seen.vent).toBeGreaterThan(0);
   });
 });

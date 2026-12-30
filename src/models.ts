@@ -105,6 +105,19 @@ export function shade(hex: string, f: number) { return '#' + new THREE.Color(hex
 // のりは反射させると灰色に見えるので、つやのない材質にする
 const noriMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
+/** 転がる岩：アンモナイトの化石が埋まっている。x軸のまわりに転がす */
+export function makeRock(r: number): THREE.Mesh {
+  const b = new Builder(true); b.add(G.blob, '#b98a68', { s: r }).add(G.blob, '#a97757', { s: r * 0.98, r: [0.7, 0.4, 0.2] });
+  for (const f of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+    const m = new THREE.Matrix4().makeRotationX(f);
+    for (let i = 0; i < 20; i++) {
+      const a = i * 0.52, q = r * (0.08 + i * 0.024), p = new THREE.Vector3(Math.cos(a) * q, Math.sin(a) * q, Math.sqrt(r * r - q * q) * 0.98).applyMatrix4(m);
+      b.ball(i % 2 ? '#fff0d0' : '#e6cda0', [p.x, p.y, p.z], r * (0.055 + i * 0.0035));
+    }
+  }
+  return b.mesh(matte);
+}
+
 export function makeKart(r: Racer): KartModel {
   const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const k = r.look, b = new Builder();

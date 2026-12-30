@@ -21,7 +21,7 @@
 <div id="ui">
   <section id="title" class="screen">
     <h1><span>PUG</span><span>CART</span></h1>
-    <p class="sub">鼻ぺちゃ犬の3コース大勝負</p>
+    <p class="sub">鼻ぺちゃ犬の6コース大勝負</p>
     <div class="row"><button class="go" id="gp">グランプリ</button><button class="go alt" id="start">1レース</button></div>
     <p class="best" id="gpbest"></p>
     <p class="keys">矢印キー / WASD で運転　Space でドリフト　E でアイテム</p>
@@ -41,7 +41,7 @@
   </section>
 
   <section id="course" class="screen" hidden>
-    <h2 id="chead">どこを走る？</h2>
+    <div id="chooser"><h2 id="chead">どこを走る？</h2><div id="cups" role="radiogroup" aria-label="カップをえらぶ"></div></div>
     <div class="dock">
       <div id="courses" role="radiogroup" aria-label="コースをえらぶ"></div>
       <div class="row">

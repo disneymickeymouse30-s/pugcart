@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { WALL_D, type Track } from './track';
+import { ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -70,7 +70,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt);
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks();
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -136,6 +136,18 @@ export class Race {
     }
   }
 
+  private hitRocks() {
+    for (const r of this.track.rocks) {
+      const p = this.track.at(r.s, this.track.rockD(r, this.time));
+      for (const k of this.karts) {
+        if (Math.hypot(k.x - p.x, k.z - p.z) > ROCK_R + 1 || k.y - p.y > ROCK_R * 1.6) continue;
+        const shielded = k.shield > 0;
+        if (k.hit(1.15)) { k.speed *= 0.5; this.emit({ type: 'hit', kart: k }); }
+        else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
   private updateBags(dt: number) {
     for (const b of this.bags) {
       if (b.off > 0) { b.off -= dt; continue; }
@@ -195,7 +207,15 @@ export class Race {
     }
     if (k.finish) k.pace = 0.75;
     const look = 9 + Math.max(0, k.speed) * 0.42;
-    const t = T.at(k.proj.s + look, b.lane);
+    let lane = b.lane;
+    // 転がる岩：着くころの位置を読んで、空いている側へよける
+    for (const r of T.rocks) {
+      const ahead = T.wrapS(r.s - k.proj.s);
+      if (ahead > 50) continue;
+      const d = T.rockD(r, this.time + ahead / Math.max(10, k.speed));
+      if (Math.abs(d - lane) < 4.5) lane = d > 0 ? d - 5.5 : d + 5.5;
+    }
+    const t = T.at(k.proj.s + look, lane);
     const err = angleDiff(Math.atan2(t.x - k.x, t.z - k.z), k.h);
     c.steer = Math.max(-1, Math.min(1, -err * 3.2));
     c.throttle = 1;

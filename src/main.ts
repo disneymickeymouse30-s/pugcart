@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeBag, makeKart, makeShot, dogHead, type KartModel } from './models';
+import { makeBag, makeKart, makeRock, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
 import { HOWL_RADIUS, LAPS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
-import { COURSES } from './courses';
-import { Track } from './track';
+import { COURSES, CUPS, CUP_SIZE } from './courses';
+import { ROCK_R, Track } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { buildWorld, signText, type World } from './world';
 
@@ -44,6 +44,7 @@ async function boot() {
   const hud = new Hud(faces);
   const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); actors.add(m.root); return m; });
   const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
+  const rockProto = makeRock(ROCK_R);
   const shotMeshes = new Map<number, THREE.Mesh>();
   const howlRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3dc', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   howlRing.visible = false; actors.add(howlRing); let howlT = 0;
@@ -58,17 +59,20 @@ async function boot() {
   const podium = new Podium();
   /** 開催中のグランプリ。null なら1レースだけ走るモード */
   let gp: GrandPrix | null = null, gpMode = false;
+  /** 選んでいる大会（コース選択のタブと共通） */
+  let cup = Math.floor(course / CUP_SIZE);
 
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
+    rockMeshes = track.rocks.map((r) => { const m = rockProto.clone(); m.rotation.order = 'YXZ'; m.rotation.y = track.at(r.s).h; actors.add(m); return m; });
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
   };
@@ -87,13 +91,15 @@ async function boot() {
     $('#hud').hidden = s !== 'race'; if (s !== 'race') sound.engine(0, false, false);
     sound.music(s !== 'race' && s !== 'podium'); if (s === 'title') bestLine();
   };
-  const gpKey = () => `gp.${level}`;
+  const gpKey = () => `${CUPS[cup].key}.${level}`;
   const bestLine = () => {
-    const v = LEVELS.flatMap(([n], i) => { const p = store.get(`gp.${i}`); return p ? [`${n} ${p}位`] : []; });
-    $('#gpbest').textContent = v.length ? `グランプリ最高順位　${v.join('　')}` : '';
+    $('#gpbest').textContent = CUPS.flatMap((c) => {
+      const v = LEVELS.flatMap(([n], i) => { const p = store.get(`${c.key}.${i}`); return p ? [`${n} ${p}位`] : []; });
+      return v.length ? [`${c.name}最高順位　${v.join('　')}`] : [];
+    }).join('\n');
   };
   /** コース選択の「レース開始」：グランプリなら第1戦から始める */
-  const startRun = () => { gp = gpMode ? new GrandPrix(COURSES.length, RACERS.length) : null; if (gp) setCourse(0); toRace(); };
+  const startRun = () => { gp = gpMode ? new GrandPrix(CUP_SIZE, RACERS.length) : null; if (gp) setCourse(cup * CUP_SIZE); toRace(); };
   const toRace = () => { store.set('course', COURSES[course].id); store.set('dog', RACERS[pick].id); store.set('level', String(level)); input.clear(); hud.reset(); newRace(pick); hud.note = gp ? `第${gp.round + 1}戦　${gp.standings().find((r) => r.index === pick)!.total}点` : ''; show('race'); (document.activeElement as HTMLElement)?.blur(); };
   const setPause = (on: boolean) => {
     if (state !== 'race' || race.karts[pick].finish) return;
@@ -112,6 +118,7 @@ async function boot() {
       if (e.type === 'howl') { howlT = 0.7; howlRing.position.set(k.x, k.y + 0.6, k.z); if (me && !mine && me.slow > 0) hud.message('ひるんだ！'); }
       if (e.type === 'land' || e.type === 'wall') burst(k.x, k.y + 0.3, k.z, ['#e8cfa8'], 8, 0.5, 2.5);
       if (e.type === 'puddle') burst(k.x, k.y + 0.4, k.z, ['#c9f0fa', '#7fc4dc', '#ffffff'], 16, 0.4, 5);
+      if (e.type === 'ice') burst(k.x, k.y + 0.3, k.z, ['#ffffff', '#bfe9ff'], 12, 0.3, 4);
       if (e.type === 'vent') burst(k.x, k.y + 0.4, k.z, ['#6ff0dc', '#ffffff'], 14, 0.4, 5);
       if (e.type === 'trick') burst(k.x, k.y + 1, k.z, ['#ffc94a', '#ff8fa8', '#fff3dc'], 16, 0.35, 4);
       if (e.type === 'bag') burst(k.x, k.y + 1.2, k.z, ['#e8b96a', '#fff6e2', '#e4452f'], 12, 0.35, 4);
@@ -122,6 +129,7 @@ async function boot() {
         if (mine && e.type === 'lap') { hud.message(k.lapsDone === LAPS - 1 ? '最終周！' : `${k.lapsDone + 1}周目`); if (k.lapsDone === LAPS - 1) sound.music(true, true); }
         if (mine && e.type === 'finish') { hud.message('ゴール！'); sound.music(false); sound.engine(0, false, false); }
         if (mine && e.type === 'nori') hud.message(k.racer.noriTime ? '大好物！' : 'のりのり！');
+        if (mine && e.type === 'wind') hud.message('横風！');
         if (mine && e.type === 'blocked') hud.message('防いだ！');
       }
     } else if (e.type === 'count') { if (me) { hud.message(e.n ? String(e.n) : 'ワン！'); sound.play(e); if (!e.n) sound.music(true); } }
@@ -143,7 +151,9 @@ async function boot() {
     b.setAttribute('role', 'radio'); cv.width = cv.height = 160; drawMap(cv.getContext('2d')!, tracks[i], 160, 9); n.textContent = c.name; t.textContent = c.line; d.append(n, t, r); b.append(cv, d);
     b.onclick = () => { if (i !== course) { setCourse(i); mark('#courses', i); } sound.click(); }; $('#courses').append(b);
   });
+  CUPS.forEach((c, i) => { const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.textContent = c.name; b.onclick = () => { if (i !== cup) openCourse(i * CUP_SIZE); sound.click(); }; $('#cups').append(b); });
   const openCourse = (i: number) => {
+    cup = Math.floor(i / CUP_SIZE); mark('#cups', cup); [...$('#courses').children].forEach((e, j) => { (e as HTMLElement).hidden = Math.floor(j / CUP_SIZE) !== cup; });
     setCourse(i); mark('#courses', i);
     document.querySelectorAll('#courses i').forEach((e, j) => { const v = Number(store.get(bestKey(j)) ?? 0); e.textContent = v ? `ベストラップ ${fmt(v)}` : 'まだ記録なし'; });
     $('#chead').textContent = gpMode ? '3コース連続勝負' : 'どこを走る？'; $('#go').textContent = gpMode ? '第1戦へ' : 'レース開始';
@@ -154,10 +164,10 @@ async function boot() {
   const toSelect = () => { gp = null; podium.clear(); for (const m of stageModels) stage.add(m.root); choose(pick); show('select'); };
   const toTitle = () => { gp = null; if (race.player >= 0) newRace(-1); show('title'); };
   const click = (id: string, f: () => void) => $(id).addEventListener('click', () => { sound.unlock(); sound.click(); f(); });
-  click('#start', () => { gpMode = false; toSelect(); }); click('#gp', () => { gpMode = true; toSelect(); }); click('#race', () => openCourse(gpMode ? 0 : course)); click('#go', startRun); click('#back', toSelect); click('#home', toTitle); click('#tquit', toTitle); click('#next', () => openCourse((course + 1) % COURSES.length)); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
+  click('#start', () => { gpMode = false; toSelect(); }); click('#gp', () => { gpMode = true; toSelect(); }); click('#race', () => openCourse(gpMode ? cup * CUP_SIZE : course)); click('#go', startRun); click('#back', toSelect); click('#home', toTitle); click('#tquit', toTitle); click('#next', () => openCourse((course + 1) % COURSES.length)); click('#pause', () => setPause(true)); click('#resume', () => setPause(false));
   click('#retry', toRace); click('#again', () => { if (gp) standings(); else toRace(); });
   for (const id of ['#quit', '#change']) click(id, () => { sound.suspend(false); newRace(-1); if (gp) toTitle(); else toSelect(); });
-  click('#tnext', () => { if (gp && !gp.finished) { setCourse(gp.round); toRace(); } else startRun(); });
+  click('#tnext', () => { if (gp && !gp.finished) { setCourse(cup * CUP_SIZE + gp.round); toRace(); } else startRun(); });
   const muteLabel = () => { $('#mute').textContent = sound.muted ? '音を出す' : '音を消す'; };
   sound.muted = store.get('mute') === '1'; muteLabel();
   click('#mute', () => { sound.setMuted(!sound.muted); store.set('mute', sound.muted ? '1' : '0'); muteLabel(); });
@@ -177,8 +187,8 @@ async function boot() {
     const rows = gp.standings(), mine = rows.findIndex((r) => r.index === pick), end = gp.finished;
     $('#thead').textContent = !end ? '総合順位' : mine === 0 ? '総合優勝！' : mine < 3 ? `総合${mine + 1}位で表彰台！` : `総合${mine + 1}位`;
     const ahead = rows[mine === 0 ? 1 : 0], gap = Math.abs(rows[mine].total - ahead.total);
-    $('#tsub').textContent = end ? `優勝は${RACERS[rows[0].index].name}　難易度 ${LEVELS[level][0]}`
-      : `次は第${gp.round + 1}戦　${COURSES[gp.round].name}（${gap === 0 ? '首位と同点' : mine === 0 ? `2位と${gap}点差` : `首位まで${gap}点`}）`.replace('首位と同点', mine === 0 ? '2位と同点' : '首位と同点');
+    $('#tsub').textContent = end ? `${CUPS[cup].name}　優勝は${RACERS[rows[0].index].name}　難易度 ${LEVELS[level][0]}`
+      : `次は第${gp.round + 1}戦　${COURSES[cup * CUP_SIZE + gp.round].name}（${gap === 0 ? '首位と同点' : mine === 0 ? `2位と${gap}点差` : `首位まで${gap}点`}）`.replace('首位と同点', mine === 0 ? '2位と同点' : '首位と同点');
     $('#tlist').replaceChildren(...rows.map((r, i) => {
       const li = document.createElement('li'), b = document.createElement('b'), n = document.createElement('span'), g = document.createElement('em'), t = document.createElement('strong');
       if (r.index === pick) li.className = 'me'; b.textContent = String(i + 1); n.textContent = RACERS[r.index].name; g.textContent = end ? r.places.map((p) => `${p}位`).join(' ') : `+${r.gained}`; t.textContent = `${r.total}点`;
@@ -242,6 +252,7 @@ async function boot() {
     for (let i = 0; i < steps; i++) { race.update(dt / steps, c); c.item = false; }
     race.karts.forEach((k, i) => sync(k, models[i], dt));
     race.bags.forEach((b, i) => { const m = bagMeshes[i]; m.visible = b.off <= 0; m.rotation.y = time * 1.6 + i; m.position.y = b.y + 1.3 + Math.sin(time * 3 + i) * 0.14; });
+    track.rocks.forEach((r, i) => { const m = rockMeshes[i], d = track.rockD(r, race.time), p = track.at(r.s, d); m.position.set(p.x, p.y + ROCK_R * 0.92, p.z); m.rotation.z = d / ROCK_R; });
     const live = new Set(race.shots.map((s) => s.id));
     for (const [id, m] of shotMeshes) if (!live.has(id)) { actors.remove(m); shotMeshes.delete(id); }
     for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); actors.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }
@@ -308,7 +319,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { get race() { return race; }, get info() { return renderer.info.render; }, setCourse, get gp() { return gp; }, step, render, results, get state() { return state; } } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { get scene() { return world.scene; }, get race() { return race; }, get info() { return renderer.info.render; }, setCourse, get gp() { return gp; }, step, render, results, get state() { return state; } } });
 }
 
 boot().catch((e) => {

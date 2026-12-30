@@ -8,22 +8,38 @@ export interface Theme {
   sunDir: Vector3; /** 太陽の大きさ（角度のcos。1より大きいと描かない） */ disc: number;
   hemi: [string, string, number]; sun: [string, number]; /** 光が来る方向 */ light: Vector3;
   road: string; shoulder: string; skirt: string; rail: [string, string, string]; hills: [string, string];
+  /** 地面の色。道の近く、遠く */ ground: [string, string];
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
   shotengai: {
     fog: ['#e59a78', 120, 430], sky: ['#ffa86b', '#ed6b66', '#6b4285', '#292157'], band: '#ffbd8f', halo: '#ff8c40',
     sunDir: new Vector3(-0.42, 0.2, 0.88), disc: 0.9865, hemi: ['#ffd9c4', '#6a4a5c', 1.75], sun: ['#ffc58a', 2.7], light: new Vector3(-55, 62, 78),
-    road: '#726a78', shoulder: '#97a24e', skirt: '#8d9a4c', rail: ['#f4ece0', '#e4452f', '#fff6e8'], hills: ['#74486a', '#8a5570'],
+    road: '#726a78', shoulder: '#97a24e', skirt: '#8d9a4c', rail: ['#f4ece0', '#e4452f', '#fff6e8'], hills: ['#74486a', '#8a5570'], ground: ['#8d9a4c', '#a8763f'],
   },
   tanada: {
     fog: ['#cfe6dc', 110, 420], sky: ['#fff0c9', '#bfe3df', '#6fb3cf', '#3f7fb5'], band: '#ffffff', halo: '#7a6a45',
     sunDir: new Vector3(0.5, 0.34, 0.8), disc: 0.996, hemi: ['#f2fbff', '#6f8a56', 1.9], sun: ['#fff0c4', 2.6], light: new Vector3(58, 74, 60),
-    road: '#8d8578', shoulder: '#6fa644', skirt: '#5f8f3f', rail: ['#c9b66a', '#b7a552', '#d8c67c'], hills: ['#5f9a86', '#7fb39a'],
+    road: '#8d8578', shoulder: '#6fa644', skirt: '#5f8f3f', rail: ['#c9b66a', '#b7a552', '#d8c67c'], hills: ['#5f9a86', '#7fb39a'], ground: ['#8d9a4c', '#a8763f'],
   },
   okujo: {
     fog: ['#2b2f63', 130, 480], sky: ['#7a4f8f', '#3f3a78', '#1f2558', '#0d1236'], band: '#8a6fb0', halo: '#8f9be0',
     sunDir: new Vector3(-0.3, 0.3, 0.9), disc: 2, hemi: ['#b9c4ff', '#4a3f70', 2.1], sun: ['#cfd8ff', 2.1], light: new Vector3(-36, 74, 70),
-    road: '#8f7f9c', shoulder: '#4f8a68', skirt: '#6a6688', rail: ['#ece6f5', '#ffcf6b', '#ece6f5'], hills: ['#2c2f66', '#3a3872'],
+    road: '#8f7f9c', shoulder: '#4f8a68', skirt: '#6a6688', rail: ['#ece6f5', '#ffcf6b', '#ece6f5'], hills: ['#2c2f66', '#3a3872'], ground: ['#141a33', '#141a33'],
+  },
+  norihama: {
+    fog: ['#f3d9c0', 130, 460], sky: ['#ffe2b8', '#ffc3a6', '#8fc4dc', '#4d93c8'], band: '#fff4e0', halo: '#ff9a55',
+    sunDir: new Vector3(0.75, 0.16, 0.55), disc: 0.9905, hemi: ['#fff1de', '#6d8a94', 1.85], sun: ['#ffdfae', 2.6], light: new Vector3(72, 60, 52),
+    road: '#a39a92', shoulder: '#dcc596', skirt: '#b7a68a', rail: ['#f7f2e6', '#2f7fa8', '#f7f2e6'], hills: ['#8fb0bf', '#a5becb'], ground: ['#d8c08e', '#7e9a58'],
+  },
+  onsen: {
+    fog: ['#c3cbe6', 80, 360], sky: ['#f1d7dc', '#b9b7dc', '#7f8fc6', '#4f62a3'], band: '#ffffff', halo: '#c98a8a',
+    sunDir: new Vector3(-0.5, 0.2, 0.8), disc: 2, hemi: ['#eaf0ff', '#8c90b4', 1.95], sun: ['#ffe0c8', 2.0], light: new Vector3(-58, 70, 56),
+    road: '#8d92a8', shoulder: '#eef3fb', skirt: '#e2e9f6', rail: ['#5b3d33', '#a4392d', '#7d4c3a'], hills: ['#a9b4d8', '#c4cce6'], ground: ['#f2f6fd', '#d5deef'],
+  },
+  kaseki: {
+    fog: ['#f0c39a', 130, 460], sky: ['#ffe0ae', '#a9dccb', '#4fb3bd', '#22768f'], band: '#fff1d2', halo: '#8a6a3a',
+    sunDir: new Vector3(0.4, 0.5, -0.75), disc: 0.996, hemi: ['#fff3df', '#a65f45', 1.8], sun: ['#fff0cf', 2.8], light: new Vector3(48, 76, -56),
+    road: '#b98f76', shoulder: '#d98a58', skirt: '#c06f45', rail: ['#fff3dc', '#e9d9b8', '#fff3dc'], hills: ['#b5654a', '#cc7d57'], ground: ['#cf7a4c', '#a94f3a'],
   },
 };

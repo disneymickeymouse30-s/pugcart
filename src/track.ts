@@ -4,10 +4,16 @@ import { COURSES, type Course } from './courses';
 export const ROAD_HALF = 7.5;
 export const WALL_D = 11.5;
 
+/** 転がる岩の半径と、中心から左右に動く幅 */
+export const ROCK_R = 1.7;
+const ROCK_SWING = 8;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
 export interface Ramp extends Zone { h: number }
+export interface Wind extends Zone { force: number }
+export interface Rock { s: number; period: number; phase: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -24,6 +30,11 @@ export class Track {
   readonly puddles: Zone[];
   /** 換気口：カートを真上へ跳ね上げる */
   readonly vents: Zone[];
+  /** 横風：走っている間、横へ流される */
+  readonly winds: Wind[];
+  /** 凍った路面：曲がりにくいが、ドリフトが早くたまる */
+  readonly ice: Zone[];
+  readonly rocks: Rock[];
   readonly bagRows: { s: number; ds: number[] }[];
 
   constructor(readonly course: Course = FALLBACK) {
@@ -43,6 +54,9 @@ export class Track {
     this.ramps = course.ramps.map(([f, len, d0, d1, h]) => ({ ...zone([f, len, d0, d1]), h }));
     this.puddles = (course.puddles ?? []).map(([f, d]) => zone([f, 6.5, d - 2.4, d + 2.4]));
     this.vents = (course.vents ?? []).map(([f, d]) => zone([f, 4, d - 2, d + 2]));
+    this.winds = (course.winds ?? []).map(([f, len, force]) => ({ ...zone([f, len, -WALL_D - 1, WALL_D + 1]), force }));
+    this.ice = (course.ice ?? []).map(zone);
+    this.rocks = (course.rocks ?? []).map(([f, period, phase]) => ({ s: L * f, period, phase }));
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -80,6 +94,9 @@ export class Track {
   }
 
   inZone(z: Zone, s: number, d: number) { return s >= z.s0 && s <= z.s1 && d >= z.d0 && d <= z.d1; }
+
+  /** 時刻 t に岩がいる横位置 */
+  rockD(r: Rock, t: number) { return Math.sin((t / r.period + r.phase) * Math.PI * 2) * ROCK_SWING; }
 
   rampHeight(s: number, d: number) {
     for (const r of this.ramps) if (this.inZone(r, s, d)) return r.h * (s - r.s0) / (r.s1 - r.s0);

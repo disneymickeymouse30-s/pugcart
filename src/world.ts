@@ -3,12 +3,15 @@ import { Builder, bone, G, glow, matte } from './build';
 import { COURSES } from './courses';
 import { okujo, OKUJO_TEXT } from './scene-okujo';
 import { SHOP_TEXT, shotengai } from './scene-shotengai';
+import { kaseki } from './scene-kaseki';
+import { norihama } from './scene-norihama';
+import { onsen, ONSEN_TEXT } from './scene-onsen';
 import { tanada } from './scene-tanada';
 import { THEMES } from './themes';
 import { ROAD_HALF, WALL_D, type Track, type Zone } from './track';
 
 /** 看板に使う全文字（字体の先読み用） */
-export const signText = () => SHOP_TEXT + OKUJO_TEXT + COURSES.map((c) => c.gate + c.name).join('');
+export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + COURSES.map((c) => c.gate + c.name).join('');
 export const DISPLAY = '"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -26,7 +29,7 @@ export interface Ctx {
 }
 
 export function buildWorld(track: Track): World {
-  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada';
+  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki';
   const scene = new THREE.Scene(), updates: ((t: number) => void)[] = [];
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -82,13 +85,18 @@ export function buildWorld(track: Track): World {
     let y = ny - 0.8 + (sy / sw + hills - ny) * k;
     // 棚田：道から離れたところを段々にする
     if (terraces && d > WALL_D + 10) { y += Math.max(0, d - 26) * 0.075; y = Math.min(y, Math.floor(y / 1.8) * 1.8 + Math.max(0, (y / 1.8 % 1 + 1) % 1 - 0.8) * 9); }
+    // 海辺：朝日の側は海へ沈む
+    if (sea) y += (-6 - y) * THREE.MathUtils.smoothstep(x, 4, 40) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 34);
+    // 谷：道から離れると、段のある岩壁になる
+    if (canyon) { const w = Math.max(0, Math.min(6, (d - 30 + Math.sin(x * 0.07 + z * 0.05) * 5) / 7)), f = w % 1; y += (Math.floor(w) + THREE.MathUtils.smoothstep(f, 0.55, 1)) * 5; }
     return { y, d };
   };
   for (let i = 0; i < tp.count; i++) {
     const { y, d } = groundY(tp.getX(i), tp.getZ(i));
     tp.setY(i, y);
     if (roof) col.set('#141a33');
-    else col.set('#8d9a4c').lerp(new THREE.Color('#a8763f'), THREE.MathUtils.clamp((d - 25) / 120 + rnd() * 0.18, 0, 1));
+    else if (canyon) col.set(['#cf7a4c', '#e09a63', '#b9583d', '#d98650', '#a94f3a'][((Math.floor(y / 2.6) % 5) + 5) % 5]);
+    else col.set(T.ground[0]).lerp(new THREE.Color(T.ground[1]), THREE.MathUtils.clamp((d - 25) / 120 + rnd() * 0.18, 0, 1));
     tc.set([col.r, col.g, col.b], i * 3);
   }
   tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));
@@ -150,7 +158,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki })[track.course.id](ctx);
 
   // ── スタートゲート ──
   const st = track.at(0); b.origin(st.x, st.y, st.z, st.h);
@@ -204,6 +212,48 @@ export function buildWorld(track: Track): World {
     lay(z, new THREE.CircleGeometry(1, 28).scale(w, l, 1), water, 0.08);
   }
 
+  // ── 凍った路面 ──
+  const iceMat = new THREE.MeshStandardMaterial({ color: '#c8ecff', roughness: 0.12, metalness: 0.1, emissive: '#5fa8d8', emissiveIntensity: 0.28, side: THREE.DoubleSide, map: canvasTex(256, 256, (g) => {
+    g.fillStyle = '#d9f2ff'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.lineCap = 'round';
+    for (let i = 0; i < 16; i++) { const x = rnd() * 256, y = rnd() * 256; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 12 + rnd() * 34, y - 20 - rnd() * 46); g.stroke(); }
+  }) });
+  for (const z of track.ice) {
+    // 道の曲がりに沿わせ、前後の端は丸く細める
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = 18, mid = (z.d0 + z.d1) / 2, half = (z.d1 - z.d0) / 2;
+    for (let i = 0; i <= n; i++) {
+      const s = z.s0 + (z.s1 - z.s0) * i / n, w = half * (0.55 + 0.45 * Math.min(1, Math.sin(Math.PI * i / n) * 2.2));
+      for (const x of [-1, 1]) { const p = track.at(s, mid + x * w); pos.push(p.x, p.y + 0.06, p.z); uv.push((x + 1) * w / 8, s / 8); }
+      if (i < n) { const o = i * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
+    }
+    const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+    iceMat.map!.wrapS = iceMat.map!.wrapT = THREE.RepeatWrapping; const m = new THREE.Mesh(g, iceMat); m.receiveShadow = true; scene.add(m);
+  }
+
+  // ── 横風：吹き流しと、道を横切る風の筋 ──
+  const gustMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, depthWrite: false });
+  for (const w of track.winds) {
+    const dir = Math.sign(w.force), up = -dir * (WALL_D + 2.2);
+    for (let s = w.s0; s <= w.s1; s += (w.s1 - w.s0) / 3) {
+      const p = track.at(s, up), base = track.at(s), ang = Math.atan2(-p.tz * dir, p.tx * dir);
+      b.origin(p.x, base.y, p.z, p.h).cyl('#f7f2e6', [0, 3, 0], [0.13, 7.6, 0.13]).ball('#ffc94a', [0, 6.9, 0], 0.26);
+      const sock = new Builder(true);
+      for (let i = 0; i < 5; i++) sock.cyl(i % 2 ? '#fffaf0' : '#e4452f', [0, 0, 0.45 + i * 0.85], [0.62 - i * 0.07, 0.86, 0.62 - i * 0.07], [Math.PI / 2, 0, 0]);
+      const m = sock.mesh(matte); m.position.set(p.x, base.y + 6.3, p.z); m.rotation.order = 'YXZ'; scene.add(m);
+      updates.push((t) => { m.rotation.y = ang + Math.sin(t * 5 + s) * 0.13; m.rotation.x = 0.1 + Math.sin(t * 7 + s) * 0.07; });
+    }
+    for (let i = 0; i < 12; i++) {
+      const s = w.s0 + (w.s1 - w.s0) * (i + 0.5) / 12, a = track.at(s), m = new THREE.Mesh(G.box, gustMat); m.scale.set(0.07, 0.07, 3.6);
+      m.rotation.y = Math.atan2(-a.tz, a.tx); scene.add(m);
+      updates.push((t) => { const q = (t * 0.75 + i * 0.37) % 1, d = dir * (q * 26 - 13); m.position.set(a.x - a.tz * d, a.y + 0.9 + (i % 4) * 0.75 + Math.sin(q * 6 + i) * 0.25, a.z + a.tx * d); m.scale.z = 3.6 * Math.sin(q * Math.PI) + 0.01; });
+    }
+  }
+
+  // ── 岩の通り道（路面のわだち） ──
+  for (const r of track.rocks) {
+    const p = track.at(r.s); b.origin(p.x, p.y, p.z, p.h).box('#7d4a38', [0, 0.02, 0], [21, 0.05, 2.5]).box('#955c45', [0, 0.03, 0], [21, 0.06, 1.3]);
+    for (const x of [-1, 1]) for (const z of [-2.2, 2.2]) b.box('#ffc94a', [x * 6.3, 0.02, z], [2, 0.05, 0.4]);
+  }
+
   // ── 換気口 ──
   const ventMat = new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g) => {
     g.fillStyle = '#6ff0dc'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#17324a'; g.fillRect(8, 8, 112, 112);
@@ -220,7 +270,7 @@ export function buildWorld(track: Track): World {
 
   // ── 遠くの山（屋上では遠いビル群） ──
   const hills = new Builder();
-  for (let i = 0; i < 34; i++) { const a = i / 34 * Math.PI * 2, d = 360 + (i % 3) * 30, h = 45 + rnd() * 60; hills.add(roof ? G.box : G.ball, T.hills[i % 2], { p: [cx + Math.cos(a) * d, -12, cz + Math.sin(a) * d], s: [52 + rnd() * 30, h, 46] }); }
+  for (let i = 0; i < 34; i++) { const a = i / 34 * Math.PI * 2, d = 360 + (i % 3) * 30, h = (45 + rnd() * 60) * (sea && Math.cos(a) > -0.3 ? 0.28 : 1); hills.add(roof ? G.box : G.ball, T.hills[i % 2], { p: [cx + Math.cos(a) * d, -12, cz + Math.sin(a) * d], s: [52 + rnd() * 30, h, 46] }); }
   const hm = hills.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), false); scene.add(hm);
 
   const main = b.mesh(matte); main.frustumCulled = false; scene.add(main); scene.add(lit.mesh(glow, false));
