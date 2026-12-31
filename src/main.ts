@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeTicket, makeTram, makeWicket, WICKET_OFF, WICKET_ON, makeComet, makeDrone, LAMP_OFF, LAMP_ON, makeBag, makeCar, makeLava, makeMirror, makeSignal, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
+import { makeBubble, makeFood, makeScreen, makeTicket, makeTram, makeWicket, WICKET_OFF, WICKET_ON, makeComet, makeDrone, LAMP_OFF, LAMP_ON, makeBag, makeCar, makeLava, makeMirror, makeSignal, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
@@ -10,7 +10,7 @@ import { HOWL_RADIUS, LAPS, LIGHTS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
-import { DRAFT, POSTS, TRAM_L, TAIL, TAIL_W, CARS, MIRROR_W, TUNNEL_D, WARP, BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
+import { BUBBLE_R, DRAFT, POSTS, TRAM_L, TAIL, TAIL_W, CARS, MIRROR_W, TUNNEL_D, WARP, BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { THEMES } from './themes';
 import { buildWorld, canvasTex, signText, type World } from './world';
@@ -45,7 +45,7 @@ async function boot() {
   const hud = new Hud(faces);
   const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); actors.add(m.root); return m; });
   const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
-  const rockProto = makeRock(ROCK_R), doorProto = makeDoor(DOOR_W, DOOR_H);
+  const rockProtos: Record<string, THREE.Mesh> = {}, doorProto = makeDoor(DOOR_W, DOOR_H);
   // 光る板。花火の絵を、光った版と消えた版で描き分ける
   const boardMat = [false, true].map((on) => new THREE.MeshBasicMaterial({ map: canvasTex(160, 192, (g) => {
     g.fillStyle = on ? '#fff3a8' : '#4a4058'; g.fillRect(0, 0, 160, 192); g.fillStyle = on ? '#ff5a3c' : '#5f5470'; g.fillRect(8, 8, 144, 176); g.lineCap = 'round'; g.translate(80, 96);
@@ -76,15 +76,16 @@ async function boot() {
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], trains: { cars: THREE.Mesh[]; posts: ReturnType<typeof makeSignal>[] }[] = [], mirrors: ReturnType<typeof makeMirror>[] = [], lavas: ReturnType<typeof makeLava>[] = [], drones: ReturnType<typeof makeDrone>[] = [], comets: ReturnType<typeof makeComet>[] = [], trams: ReturnType<typeof makeTram>[] = [], tickets: THREE.Mesh[] = [], wickets: ReturnType<typeof makeWicket>[] = [], flights = 0, slid = 0, camD = 7.4, camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], trains: { cars: THREE.Mesh[]; posts: ReturnType<typeof makeSignal>[] }[] = [], mirrors: ReturnType<typeof makeMirror>[] = [], lavas: ReturnType<typeof makeLava>[] = [], drones: ReturnType<typeof makeDrone>[] = [], comets: ReturnType<typeof makeComet>[] = [], trams: ReturnType<typeof makeTram>[] = [], tickets: THREE.Mesh[] = [], wickets: ReturnType<typeof makeWicket>[] = [], bubbles: THREE.Mesh[] = [], screens: ReturnType<typeof makeScreen>[] = [], foods: THREE.Mesh[] = [], flights = 0, slid = 0, floated = 0, camD = 7.4, camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const TRAM_COLORS = [['#3f8f6c', '#fff3dc', '#2f6b52'], ['#e8a03a', '#fffaf0', '#a86a2a'], ['#c8553d', '#fff3dc', '#8a3a2c'], ['#4a86b8', '#fffaf0', '#2f5a80']], ticketProto = makeTicket(), held = RACERS.map(() => { const m = ticketProto.clone(); m.scale.setScalar(0.42); m.visible = false; actors.add(m); return m; });
+  const foodProto = [0, 1, 2].map(makeFood), inBubble = RACERS.map(() => { const m = makeBubble(2.5); m.visible = false; actors.add(m); return m; }), gathered = RACERS.map(() => foodProto.map((q) => { const m = q.clone(); m.scale.setScalar(0.36); m.visible = false; actors.add(m); return m; }));
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...trains.flatMap((q) => [...q.cars, ...q.posts.map((p) => p.root)]), ...[...mirrors, ...lavas, ...drones, ...comets, ...trams, ...wickets].map((q) => q.root), ...tickets, ...comets.map((q) => q.tail), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...trains.flatMap((q) => [...q.cars, ...q.posts.map((p) => p.root)]), ...[...mirrors, ...lavas, ...drones, ...comets, ...trams, ...wickets, ...screens].map((q) => q.root), ...tickets, ...bubbles, ...foods, ...comets.map((q) => q.tail), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
-    rockMeshes = track.rocks.map((r) => { const m = rockProto.clone(); m.rotation.order = 'YXZ'; m.rotation.y = track.at(r.s).h; actors.add(m); return m; });
+    const rockId = ['furo', 'washitsu', 'daidokoro'].includes(track.course.id) ? track.course.id : ''; rockMeshes = track.rocks.map((r) => { const m = (rockProtos[rockId] ??= makeRock(ROCK_R, rockId)).clone(); m.rotation.order = 'YXZ'; m.rotation.y = track.at(r.s).h; actors.add(m); return m; });
     doorMeshes = track.gates.map((g) => { const m = doorProto.clone(); m.rotation.y = track.at(g.s).h; actors.add(m); return m; });
     bolts = track.bolts.map((q) => { const m = makeBolt(BOLT_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h; actors.add(m.root); return m; });
     mochis = track.mochis.map((q) => { const m = makeMochi(MOCHI_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h + Math.PI; actors.add(m.root); return { ...m, t: 9 }; });
@@ -94,9 +95,12 @@ async function boot() {
       posts: [-1, 1].flatMap((side) => [-4.6, 4.6].map((o) => { const m = makeSignal(side * (o < 0 ? 1 : -1)), p = track.at(r.s + o, side * 12.6); m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.h + (o < 0 ? 0 : Math.PI); actors.add(m.root); return m; })),
     }));
     mirrors = track.mirrors.map(() => { const m = makeMirror(MIRROR_W); actors.add(m.root); return m; });
-    lavas = track.lavas.map((l) => { const m = makeLava(l.r), a = track.at(l.s - 3), z = track.at(l.s + 3); m.root.position.set(l.x, l.y, l.z); m.root.rotation.order = 'YXZ'; m.root.rotation.set(-Math.atan2(z.y - a.y, 6), track.at(l.s).h, 0); actors.add(m.root); return m; });
-    drones = track.drones.map(() => { const m = makeDrone(); actors.add(m.root); return m; }); flights = slid = 0;
+    lavas = track.lavas.map((l) => { const m = makeLava(l.r, rockId === 'daidokoro'), a = track.at(l.s - 3), z = track.at(l.s + 3); m.root.position.set(l.x, l.y, l.z); m.root.rotation.order = 'YXZ'; m.root.rotation.set(-Math.atan2(z.y - a.y, 6), track.at(l.s).h, 0); actors.add(m.root); return m; });
+    drones = track.drones.map(() => { const m = makeDrone(); actors.add(m.root); return m; }); flights = slid = floated = 0;
     comets = track.comets.map(() => { const m = makeComet(TAIL, TAIL_W); m.tail.frustumCulled = false; actors.add(m.root, m.tail); return m; });
+    bubbles = track.bubbles.map(() => { const m = makeBubble(BUBBLE_R - 0.3); actors.add(m); return m; });
+    screens = track.screens.map((s) => { const m = makeScreen(), p = track.at(s); m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.h + Math.PI; actors.add(m.root); return m; });
+    foods = track.foods.map((q) => { const m = foodProto[q.kind].clone(); m.position.set(q.x, q.y + 1.5, q.z); actors.add(m); return m; });
     trams = track.trams.map((_, i) => { const m = makeTram(DRAFT, TRAM_COLORS[i % TRAM_COLORS.length]); actors.add(m.root); return m; });
     tickets = race.tickets.map((q) => { const m = ticketProto.clone(); m.position.set(q.x, q.y + 1.3, q.z); actors.add(m); return m; });
     wickets = track.wickets.map((w) => { const m = makeWicket(), p = track.at(w); m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.h; actors.add(m.root); return m; });
@@ -170,6 +174,11 @@ async function boot() {
       if (e.type === 'pass') { burst(k.x, k.y + 1, k.z, ['#8affb0', '#ffffff', '#ffb03a'], 22, 0.38, 6); if (mine) hud.message('改札ダッシュ！'); }
       if (e.type === 'stopped') { burst(k.x, k.y + 1, k.z, ['#ff7a5a', '#ffffff'], 14, 0.4, 4); if (mine) { hud.message('切符がない！'); shake = Math.max(shake, 0.35); } }
       if (e.type === 'grind') { burst(k.x, k.y + 0.3, k.z, ['#ffe08a', '#ff8a3a'], 16, 0.3, 6); if (mine) hud.message(slid++ ? 'レール滑走！' : 'ドリフトでジャンプ'); }
+      if (e.type === 'bubble') { burst(k.x, k.y + 1, k.z, ['#ffffff', '#c8f4ff', '#ffd0ec'], 14, 0.3, 4); if (mine) hud.message(floated++ ? 'ふわっ！' : 'ドリフトで降りる'); }
+      if (e.type === 'pop') burst(k.x, k.y + 1, k.z, ['#ffffff', '#c8f4ff', '#ffd0ec'], 18, 0.32, 6);
+      if (e.type === 'rip') { burst(k.x, k.y + 2, k.z, ['#fffaea', '#ffffff', '#c89a62'], 26, 0.55, 7); if (mine) { hud.message('ビリッ！'); shake = Math.max(shake, 0.2); } }
+      if (e.type === 'food') { burst(k.x, k.y + 1.2, k.z, ['#ffffff', '#ffd23d'], 9, 0.3, 4); if (mine) hud.message(`あと ${['ごはん', '梅干し', 'のり'].filter((_, i) => !(k.food & (1 << i))).join('と')}`); }
+      if (e.type === 'onigiri') { burst(k.x, k.y + 1.6, k.z, ['#ffffff', '#1f5a38', '#ffd23d', '#e4452f'], 30, 0.5, 7); if (mine) { hud.message('おにぎり完成！'); shake = Math.max(shake, 0.2); } }
       if (e.type === 'warp') {
         const a = track.at(k.proj.s - WARP, k.proj.d); burst(a.x, a.y + 2, a.z, ['#8ff4ff', '#ffffff', '#b48cff'], 18, 0.4, 5); burst(k.x, k.y + 1, k.z, ['#8ff4ff', '#ffffff', '#b48cff'], 22, 0.4, 6);
         // カメラも同じだけ先へ移す（道を横切って追いかけないように）
@@ -353,6 +362,13 @@ async function boot() {
       wind.forEach((m, j) => { const q = (time * 1.1 + j * 0.37) % 1; m.position.set(Math.sin(j * 2.4) * 1.9, 0.7 + (j % 4) * 0.8, -TRAM_L - (1 - q) * DRAFT * 0.92); (m.material as THREE.MeshBasicMaterial).opacity = Math.sin(q * Math.PI) * 0.7; });
     });
     race.tickets.forEach((q, i) => { const m = tickets[i]; m.visible = q.off <= 0; m.position.y = q.y + 1.35 + Math.sin(time * 3 + i) * 0.16; m.rotation.y = time * 2.2 + i; });
+    track.bubbles.forEach((q, i) => { const p = track.at(q.s, track.bubbleD(q, race.time)), m = bubbles[i], on = race.bubbles[i]; m.visible = on < 0.5; m.position.set(p.x, p.y + 2.5 + Math.sin(time * 2 + i) * 0.25, p.z); const w = Math.sin(time * 5 + i) * 0.04; m.scale.set(1 + w, 1 - w, 1 + w).multiplyScalar(1 - on * 2 + 0.001); });
+    race.karts.forEach((k, i) => {
+      const m = inBubble[i], w = Math.sin(time * 9 + i) * 0.05; m.visible = k.bubble > 0 && models[i].root.visible; m.position.set(k.x, k.y + 1.3, k.z); m.scale.set(1 + w, 1 - w, 1 + w).multiplyScalar(k.bubble < 0.35 && Math.sin(time * 50) > 0 ? 1.08 : 1);
+      gathered[i].forEach((q, j) => { q.visible = !!(k.food & (1 << j)) && models[i].root.visible; const x = (j - 1) * 1; q.position.set(k.x - Math.cos(k.h) * x, k.y + 3.75 + Math.sin(time * 4 + j) * 0.08, k.z + Math.sin(k.h) * x); q.rotation.y = k.h + Math.sin(time * 2 + j) * 0.3; });
+    });
+    track.screens.forEach((_, i) => screens[i].panes.forEach(({ full, torn }, j) => { const left = race.panes[i][j]; torn.visible = left > 0; full.visible = left < 0.35; full.scale.y = Math.max(0.02, 1 - left / 0.35); }));
+    track.foods.forEach((q, i) => { const m = foods[i]; m.visible = race.foods[i] <= 0; m.position.y = q.y + 1.5 + Math.sin(time * 3 + i) * 0.16; m.rotation.y = time * 1.8 + i; });
     track.wickets.forEach((w, i) => {
       const me = race.karts[Math.max(0, race.player)], { flaps, lamps } = wickets[i];
       flaps.forEach((pair, j) => {

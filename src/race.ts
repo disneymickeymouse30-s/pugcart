@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { DRAFT, POSTS, TICKET_R, TRAM_L, TRAM_V, TRAM_W, CAR_GAP, BOLT_R, BOLT_WARN, SPIT, SWING, TAIL, TAIL_W, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { BUBBLE_R, BUBBLE_T, FOOD_R, REPAPER, DRAFT, POSTS, TICKET_R, TRAM_L, TRAM_V, TRAM_W, CAR_GAP, BOLT_R, BOLT_WARN, SPIT, SWING, TAIL, TAIL_W, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -10,7 +10,7 @@ export const LIGHTS = 5;
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring' | 'comet' | 'swing' | 'swallow' | 'draft' | 'tram' | 'ticket' | 'pass' | 'stopped'; kart: Kart }
+  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring' | 'comet' | 'swing' | 'swallow' | 'draft' | 'tram' | 'ticket' | 'pass' | 'stopped' | 'bubble' | 'rip' | 'food' | 'onigiri'; kart: Kart }
   | { type: 'bounce' | 'splat' | 'thunder' | 'alarm'; x: number; y: number; z: number };
 
 export interface Shot {
@@ -28,6 +28,8 @@ export class Race {
   orbs: { x: number; y: number; z: number; off: number }[];
   /** 切符。off は戻ってくるまでの秒数 */
   tickets: { x: number; y: number; z: number; off: number }[];
+  /** シャボン玉と具が戻ってくるまで、障子が張り替わるまでの秒数 */
+  bubbles: number[]; foods: number[]; panes: number[][];
   /** 難易度によるCPUの速さの補正 */
   levelPace = 0;
   time = 0; countdown = 3.6; order: Kart[];
@@ -37,6 +39,7 @@ export class Race {
   constructor(readonly track: Track, readonly player: number, readonly emit: (e: RaceEvent) => void, readonly rand = Math.random, skills?: number[]) {
     this.orbs = track.orbs.map(({ x, y, z }) => ({ x, y, z, off: 0 }));
     this.tickets = track.tickets.map(({ x, y, z }) => ({ x, y, z, off: 0 }));
+    this.bubbles = track.bubbles.map(() => 0); this.foods = track.foods.map(() => 0); this.panes = track.screens.map(() => [0, 0, 0, 0]);
     this.karts = RACERS.map((r, i) => new Kart(r, i));
     // プレイヤーは最後尾寄りからスタート
     const grid = this.karts.filter((k) => k.index !== player).sort(() => rand() - 0.5);
@@ -79,7 +82,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky(); this.rideComets(); this.hitHoles(dt); this.hitTrams(dt); this.hitWickets(dt);
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky(); this.rideComets(); this.hitHoles(dt); this.hitTrams(dt); this.hitWickets(dt); this.hitHome(dt);
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -258,6 +261,41 @@ export class Race {
     }
   }
 
+  /** 柱にかからないよう、通り道のまんなかへ寄せる */
+  private offPosts(k: Kart, dt: number) {
+    const post = POSTS.find((d) => Math.abs(k.proj.d - d) < 1.5);
+    if (post !== undefined) { const m = (k.proj.d < post ? -1 : 1) * 9 * dt; k.x -= k.proj.tz * m; k.z += k.proj.tx * m; }
+  }
+
+  /** おうちの仕掛け：シャボン玉、障子、おにぎりの具 */
+  private hitHome(dt: number) {
+    const T = this.track;
+    T.bubbles.forEach((b, i) => {
+      if ((this.bubbles[i] = Math.max(0, this.bubbles[i] - dt)) > 0) return;
+      const p = T.at(b.s, T.bubbleD(b, this.time)), k = this.karts.find((q) => q.bubble <= 0 && q.spin <= 0 && !q.glide && q.y - q.proj.y < 5 && Math.hypot(q.x - p.x, q.z - p.z) < BUBBLE_R);
+      if (!k) return;
+      this.bubbles[i] = 2.6; k.bubble = BUBBLE_T; k.vy = Math.max(k.vy, 5); k.grounded = k.tricked = false; k.launched = true; k.drift = 0; k.charge = 0; k.burn = 0; k.speed = Math.max(k.speed, 24);
+      this.emit({ type: 'bubble', kart: k });
+    });
+    T.screens.forEach((s, i) => {
+      const row = this.panes[i]; row.forEach((v, j) => { row[j] = Math.max(0, v - dt); });
+      for (const k of this.karts) {
+        const off = T.wrapS(k.proj.s - s + 10) - 10; if (Math.abs(off) > 9 || k.y - k.proj.y > 5) continue;
+        this.offPosts(k, dt);
+        const j = POSTS.filter((d) => k.proj.d > d).length; if (off < 0 || off > 2 || k.gated > 0) continue;
+        k.gated = 0.6; if (row[j] > 0) continue;
+        row[j] = REPAPER; k.boost = Math.max(k.boost, 1.15); this.emit({ type: 'rip', kart: k });
+      }
+    });
+    T.foods.forEach((q, i) => {
+      if ((this.foods[i] = Math.max(0, this.foods[i] - dt)) > 0) return;
+      const k = this.karts.find((o) => !o.finish && !(o.food & (1 << q.kind)) && Math.hypot(o.x - q.x, o.z - q.z) < FOOD_R && o.y < q.y + 3); if (!k) return;
+      this.foods[i] = 1.2; k.food |= 1 << q.kind;
+      if (k.food < 7) { this.emit({ type: 'food', kart: k }); return; }
+      k.food = 0; k.boost = Math.max(k.boost, 1.6); k.nori = Math.max(k.nori, (k.racer.noriTime ?? NORI_TIME) * 0.5); this.emit({ type: 'onigiri', kart: k });
+    });
+  }
+
   /** 切符と自動改札 */
   private hitWickets(dt: number) {
     const T = this.track;
@@ -269,9 +307,7 @@ export class Race {
     for (const s of T.wickets) for (const k of this.karts) {
       const off = T.wrapS(k.proj.s - s + 10) - 10;
       if (Math.abs(off) > 9 || k.y - k.proj.y > 4) continue;
-      // 柱にかからないよう、通り道のまんなかへ寄せる
-      const post = POSTS.find((d) => Math.abs(k.proj.d - d) < 1.5);
-      if (post !== undefined) { const m = (k.proj.d < post ? -1 : 1) * 9 * dt; k.x -= k.proj.tz * m; k.z += k.proj.tx * m; }
+      this.offPosts(k, dt);
       if (off < 0 || off > 2 || k.gated > 0) continue;
       k.gated = 1.5;
       if (k.ticket) { k.ticket = false; k.boost = Math.max(k.boost, 1.5); this.emit({ type: 'pass', kart: k }); }
@@ -483,6 +519,19 @@ export class Race {
       const ahead = T.wrapS(q.s - k.proj.s); if (ahead > 44) continue;
       const side = q.d ? -Math.sign(q.d) : lane < 0 ? -1 : 1, brave = (k.index * 5 + i * 3) % 8;
       lane = q.d + side * (q.r + (brave === 0 ? 0.2 : brave < 5 ? 1.7 : SWING + 1.6));
+    }
+    // シャボン玉：ねらう犬は場所ごとに変わる
+    if (k.bubble <= 0) for (const [i, q] of T.bubbles.entries()) { const ahead = T.wrapS(q.s - k.proj.s); if (ahead < 36 && (k.index + i) % 3 && this.bubbles[i] < 0.6) { lane = T.bubbleD(q, this.time + ahead / Math.max(10, k.speed)); break; } }
+    // 障子：破れていない、近いところへ（ときどき見落とす）
+    for (const [i, s] of T.screens.entries()) {
+      const ahead = T.wrapS(s - k.proj.s); if (ahead > 44) continue;
+      const c = [-8.4, -2.9, 2.9, 8.4], eta = ahead / Math.max(10, k.speed), ok = c.filter((_, j) => this.panes[i][j] < eta || (k.index + i) % 5 === 0);
+      lane = (ok.length ? ok : c).sort((a, z) => Math.abs(a - k.proj.d) - Math.abs(z - k.proj.d))[0]; break;
+    }
+    // おにぎりの具：まだ持っていない、近いものへ
+    for (const q of T.foods) {
+      const ahead = T.wrapS(q.s - k.proj.s); if (ahead > 34 || (k.index * 3 + Math.floor(q.s)) % 7 === 0) continue;
+      lane = T.foods.filter((o, i) => Math.abs(o.s - q.s) < 1 && !(k.food & (1 << o.kind)) && this.foods[i] < 0.7).sort((a, z) => Math.abs(a.d - k.proj.d) - Math.abs(z.d - k.proj.d))[0]?.d ?? lane; break;
     }
     // 切符：持っていなければ拾いに行く（ときどき忘れる）
     if (!k.ticket) for (const q of T.tickets) {

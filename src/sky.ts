@@ -55,6 +55,11 @@ export function addSky({ track, scene, b, lit, onUpdate }: Ctx) {
     const p = track.at(w); b.origin(p.x, p.y, p.z, p.h); for (const d of [-WALL_D - 0.6, ...POSTS, WALL_D + 0.6]) b.box('#e8ecf4', [d, 0.8, 0], [0.7, 1.6, 4.4]).box('#3fb8a8', [d, 1.66, 0], [0.74, 0.14, 4.4]);
     for (const x of [-1, 1]) b.box('#6a7088', [x * (WALL_D + 1.6), 4, 0], [0.8, 8.2, 0.8]); b.box('#6a7088', [0, 7.8, 0], [WALL_D * 2 + 4, 0.7, 1]).box('#ffd23d', [0, 0.03, -3.4], [WALL_D * 2, 0.06, 0.5]);
   }
+  // 障子の柱と、かもい（障子は動くので main.ts で描く）
+  for (const s of track.screens) {
+    const p = track.at(s); b.origin(p.x, p.y, p.z, p.h); for (const d of [-WALL_D - 0.6, ...POSTS, WALL_D + 0.6]) b.box('#6a4228', [d, 2.9, 0], [0.6, 6, 0.6]);
+    b.box('#6a4228', [0, 6, 0], [WALL_D * 2 + 2, 0.7, 0.8]).box('#8a5a34', [0, 0.05, 0], [WALL_D * 2, 0.1, 1.1]).box('#ffd23d', [0, 0.03, -3.4], [WALL_D * 2, 0.06, 0.4]);
+  }
   // 上昇気流：光のすじが立ちのぼる
   for (const z of track.thermals) {
     const n = 34, len = z.s1 - z.s0, mid = (z.d0 + z.d1) / 2, H = 30, M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);

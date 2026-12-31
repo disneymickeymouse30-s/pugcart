@@ -18,6 +18,9 @@ import { station } from './scene-station';
 import { metro, METRO_TEXT } from './scene-metro';
 import { roden, RODEN_TEXT } from './scene-roden';
 import { yako } from './scene-yako';
+import { BATH_X, BATH_Y, furo, FURO_TEXT } from './scene-furo';
+import { washitsu, WASHITSU_TEXT } from './scene-washitsu';
+import { daidokoro, DAIDOKORO_TEXT } from './scene-daidokoro';
 import { addSky } from './sky';
 import { kazan } from './scene-kazan';
 import { obake } from './scene-obake';
@@ -33,7 +36,7 @@ import { THEMES } from './themes';
 import { ROAD_HALF, WALL_D, type Track, type Zone } from './track';
 
 /** 看板に使う全文字（字体の先読み用） */
-export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + SAKURA_TEXT + NEON_TEXT + RODEN_TEXT + METRO_TEXT + COURSES.map((c) => c.gate + c.name).join('');
+export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + SAKURA_TEXT + NEON_TEXT + RODEN_TEXT + METRO_TEXT + FURO_TEXT + WASHITSU_TEXT + DAIDOKORO_TEXT + COURSES.map((c) => c.gate + c.name).join('');
 export const DISPLAY = '"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -51,7 +54,7 @@ export interface Ctx {
 }
 
 export function buildWorld(track: Track): World {
-  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo' || track.course.id === 'metro', clouds = track.course.id === 'raiun', river = track.course.id === 'hanabi', space = !!track.course.space, port = track.course.id === 'roden', metroHall = track.course.id === 'metro', gorge = track.course.id === 'yako', deck = space || gorge;
+  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', home = ['furo', 'washitsu', 'daidokoro'].includes(track.course.id), bath = track.course.id === 'furo', factory = home || track.course.id === 'kojo' || track.course.id === 'metro', clouds = track.course.id === 'raiun', river = track.course.id === 'hanabi', space = !!track.course.space, port = track.course.id === 'roden', metroHall = track.course.id === 'metro', gorge = track.course.id === 'yako', deck = space || gorge;
   const scene = new THREE.Scene(), updates: ((t: number) => void)[] = [];
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -116,6 +119,8 @@ export function buildWorld(track: Track): World {
     if (river) y += (WATER_Y - 5 - y) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 27);
     // 港町：北のはずれは海
     if (port) y += (-7 - y) * THREE.MathUtils.smoothstep(-z, 176, 222) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 36);
+    // お風呂場：西の半分は湯ぶね
+    if (bath) y += (BATH_Y - 6 - y) * THREE.MathUtils.smoothstep(BATH_X - x, -3, 9) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 26);
     // 鉄橋：道のずっと下に谷底
     if (gorge) y -= 27 - Math.max(0, d - 60) * 0.12;
     // 谷：道から離れると、段のある岩壁になる
@@ -149,12 +154,12 @@ export function buildWorld(track: Track): World {
     }
   }
   ground.computeVertexNormals();
-  // 工場の床は2色のタイル
-  const tiles = factory ? canvasTex(256, 256, (g) => {
+  // 工場の床は2色のタイル。おうちは部屋ごとの床
+  const tiles = home ? canvasTex(512, 512, FLOORS[track.course.id]) : factory ? canvasTex(256, 256, (g) => {
     g.fillStyle = T.ground[0]; g.fillRect(0, 0, 256, 256); g.fillStyle = metroHall ? '#e2cfa6' : '#9fd8cf'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
     g.strokeStyle = '#ffffffaa'; g.lineWidth = 5; for (const v of [0, 128, 256]) { g.beginPath(); g.moveTo(v, 0); g.lineTo(v, 256); g.moveTo(0, v); g.lineTo(256, v); g.stroke(); }
   }) : null;
-  if (tiles) { tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(size / 13, size / 13); }
+  if (tiles) { tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; const w = home ? 48 : 13; tiles.repeat.set(size / w, size / w); }
   const terrain = new THREE.Mesh(ground, tiles ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, map: tiles }) : matte); terrain.receiveShadow = true; if (!space) scene.add(terrain);
 
   // ── 帯（路面・歩道など） ──
@@ -203,7 +208,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi, sakura, obake, kazan, himawari, aurora, neon, station, dosei, hole, roden, metro, yako })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi, sakura, obake, kazan, himawari, aurora, neon, station, dosei, hole, roden, metro, yako, furo, washitsu, daidokoro })[track.course.id](ctx);
   addSky(ctx);
 
   // ── スタートゲート ──
@@ -350,9 +355,19 @@ export function buildWorld(track: Track): World {
   // ── 遠くの山（屋上では遠いビル群） ──
   const hills = new Builder();
   for (let i = 0; i < 34; i++) { const a = i / 34 * Math.PI * 2, d = 360 + (i % 3) * 30, h = (45 + rnd() * 60) * (sea && Math.cos(a) > -0.3 ? 0.28 : 1); hills.add(roof ? G.box : G.ball, T.hills[i % 2], { p: [cx + Math.cos(a) * d, -12, cz + Math.sin(a) * d], s: [52 + rnd() * 30, h, 46] }); }
-  const hm = hills.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), false); if (!space && !metroHall) scene.add(hm);
+  const hm = hills.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), false); if (!space && !metroHall && !home) scene.add(hm);
 
   const main = b.mesh(matte); main.frustumCulled = false; scene.add(main); scene.add(lit.mesh(glow, false));
   return { scene, sun, light: T.light, update(t) { for (const f of updates) f(t); } };
 }
 const RING = new THREE.MeshBasicMaterial({ color: '#eaffff', transparent: true, opacity: 0.5, depthWrite: false });
+
+/** おうちの床：浴室のタイル、畳、台所の板 */
+const FLOORS: Record<string, (g: CanvasRenderingContext2D) => void> = {
+  furo(g) { g.fillStyle = '#a8c4c8'; g.fillRect(0, 0, 512, 512); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#e4f2f2' : (x * 3 + y * 5) % 7 === 0 ? '#ffd8d0' : '#bfe0e4'; g.beginPath(); g.roundRect(x * 64 + 2, y * 64 + 2, 60, 60, 8); g.fill(); } },
+  washitsu(g) {
+    const mat = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(x, y, w, h); g.strokeStyle = '#8a9a4c55'; g.lineWidth = 1.5; const wide = w > h; for (let i = 0; i < (wide ? w : h); i += 5) { g.beginPath(); if (wide) { g.moveTo(x + i, y); g.lineTo(x + i, y + h); } else { g.moveTo(x, y + i); g.lineTo(x + w, y + i); } g.stroke(); } g.fillStyle = '#3a5a44'; if (wide) { g.fillRect(x, y, w, 9); g.fillRect(x, y + h - 9, w, 9); } else { g.fillRect(x, y, 9, h); g.fillRect(x + w - 9, y, 9, h); } };
+    mat(0, 0, 256, 128, '#ccd08a'); mat(0, 128, 256, 128, '#c4c87e'); mat(256, 0, 128, 256, '#d4d692'); mat(384, 0, 128, 256, '#c8cc84'); mat(0, 256, 128, 256, '#d0d48e'); mat(128, 256, 128, 256, '#c6ca82'); mat(256, 256, 256, 128, '#cace86'); mat(256, 384, 256, 128, '#d2d690');
+  },
+  daidokoro(g) { for (let x = 0; x < 8; x++) { for (let y = -1; y < 3; y++) { g.fillStyle = ['#d89a5e', '#e0a86c', '#cf9054', '#dca264'][(x * 3 + y + 5) % 4]; g.fillRect(x * 64, y * 256 + (x % 3) * 85, 62, 254); } g.strokeStyle = '#b87a4455'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(x * 64 + 14 + i * 16, 0); g.bezierCurveTo(x * 64 + 22 + i * 14, 170, x * 64 + 6 + i * 18, 340, x * 64 + 14 + i * 16, 512); g.stroke(); } } g.fillStyle = '#a86c3a'; for (let x = 0; x < 8; x++) g.fillRect(x * 64 + 62, 0, 2, 512); },
+};

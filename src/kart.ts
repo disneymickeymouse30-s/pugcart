@@ -1,5 +1,5 @@
 import type { Racer } from './racers';
-import { RAIL_H, FLOAT_H, MOCHI_GAP, MOCHI_R, ROAD_HALF, WALL_D, type Projection, type Track } from './track';
+import { BUBBLE_H, RAIL_H, FLOAT_H, MOCHI_GAP, MOCHI_R, ROAD_HALF, WALL_D, type Projection, type Track } from './track';
 
 export interface Controls { throttle: number; brake: number; steer: number; drift: boolean; item: boolean }
 export const noControls = (): Controls => ({ throttle: 0, brake: 0, steer: 0, drift: false, item: false });
@@ -8,7 +8,7 @@ export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
 
 /** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
 export const NORI_TIME = 5;
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi' | 'glide' | 'updraft' | 'swoop' | 'float' | 'grind';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi' | 'glide' | 'updraft' | 'swoop' | 'float' | 'grind' | 'pop';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
@@ -39,6 +39,8 @@ export class Kart {
   float = false; tail = false;
   /** レールの上を滑っているか、次に乗れるまでの秒数。電車の追い風を受けた秒数。切符を持っているか、改札の猶予 */
   rail = false; railOff = 0; draft = 0; ticket = false; gated = 0;
+  /** シャボン玉の残り秒数。集めたおにぎりの具（種類ごとに1ビット） */
+  bubble = 0; food = 0;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -61,13 +63,16 @@ export class Kart {
 
   hit(time: number): boolean {
     if (this.immune > 0 || this.spin > 0) return false;
+    // シャボン玉が身代わりになる
+    if (this.bubble > 0) { this.bubble = 0; this.immune = 0.8; return false; }
     if (this.shield > 0) { this.shield = 0; this.immune = 1; return false; }
     this.spin = time; this.drift = 0; this.charge = 0; this.boost = 0; this.immune = time + 1.6; this.glide = this.diving = false;
     return true;
   }
 
   update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
-    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff', 'burn', 'railOff', 'gated'] as const) this[k] = Math.max(0, this[k] - dt);
+    const bubbled = this.bubble > 0;
+    for (const k of ['bubble', 'boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff', 'burn', 'railOff', 'gated'] as const) this[k] = Math.max(0, this[k] - dt);
     const r = this.racer, spinning = this.spin > 0, g = track.gravity;
     const steer = spinning ? 0 : c.steer;
     this.steer += (steer - this.steer) * Math.min(1, dt * 10);
@@ -78,6 +83,7 @@ export class Kart {
     // しっぽに火：速いが、右へ左へふらつく
     if (this.burn > 0) { max *= 1.2; this.speed += Math.max(0, max - this.speed) * 2.5 * dt; this.h += Math.sin(this.burn * 9) * 1.9 * dt; }
     if (this.glide) max *= 1.1;
+    if (this.bubble > 0) max *= 1.12;
     if (this.boost > 0 || this.rail) max *= 1.34;
     else if (this.offroad && this.grounded) max *= 0.55;
     if (this.wet && this.boost <= 0) max *= 0.7;
@@ -95,6 +101,7 @@ export class Kart {
     this.prevDrift = c.drift;
     if (pressed && !spinning) {
       if (this.glide) this.diving = true;
+      else if (this.bubble > 0) { this.bubble = 0; this.vy = -8; this.launched = this.tricked = true; }
       else if (this.rail) { this.vy = 7.5; this.grounded = this.rail = this.tricked = false; this.launched = true; this.railOff = 0.9; emit('hop'); }
       else if (this.grounded) { this.vy = 3.6 * g + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
       else if (this.launched && !this.tricked) { this.tricked = true; emit('trick'); }
@@ -115,7 +122,7 @@ export class Kart {
     const grip = (1.08 + r.handling * 0.07) * (this.wet ? 0.72 : this.icy ? (this.drift ? 0.9 : 0.62) : 1);
     const turn = this.drift ? this.drift * 0.7 + this.steer * 0.6 : this.steer;
     const sf = Math.max(-1, Math.min(1, this.speed / 9));
-    this.h -= turn * grip * sf * (this.grounded ? 1 : this.glide || this.float || g < 1 ? 0.8 : 0.5) * dt;
+    this.h -= turn * grip * sf * (this.grounded ? 1 : this.glide || this.float || this.bubble > 0 || g < 1 ? 0.8 : 0.5) * dt;
     this.slip += (this.drift * 0.2 - this.slip) * Math.min(1, dt * 6);
 
     // 移動
@@ -196,6 +203,7 @@ export class Kart {
     }
     if (!this.grounded) {
       if (this.glide) this.soar(dt, track, p, emit);
+      else if (this.bubble > 0) this.vy += ((ground + BUBBLE_H - this.y) * 3 - this.vy) * Math.min(1, dt * 5);
       else if (float) this.vy += ((ground + FLOAT_H - this.y) * 2.6 - this.vy) * Math.min(1, dt * 5);
       else this.vy -= GRAVITY * g * dt;
       this.y += this.vy * dt;
@@ -211,6 +219,7 @@ export class Kart {
       }
     }
 
+    if (bubbled && this.bubble <= 0) emit('pop');
     const wet = this.grounded && track.puddles.some((z) => track.inZone(z, p.s, p.d));
     if (wet && !this.wet) emit('puddle');
     this.wet = wet;

@@ -110,7 +110,8 @@ export function shade(hex: string, f: number) { return '#' + new THREE.Color(hex
 const noriMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 /** 転がる岩：アンモナイトの化石が埋まっている。x軸のまわりに転がす */
-export function makeRock(r: number): THREE.Mesh {
+export function makeRock(r: number, id = ''): THREE.Mesh {
+  if (id === 'furo' || id === 'washitsu' || id === 'daidokoro') return makeRoller(r, id);
   const b = new Builder(true); b.add(G.blob, '#b98a68', { s: r }).add(G.blob, '#a97757', { s: r * 0.98, r: [0.7, 0.4, 0.2] });
   for (const f of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
     const m = new THREE.Matrix4().makeRotationX(f);
@@ -120,6 +121,15 @@ export function makeRock(r: number): THREE.Mesh {
     }
   }
   return b.mesh(matte);
+}
+
+/** おうちでころがるもの：ゆず、手まり、トマト */
+function makeRoller(r: number, id: string): THREE.Mesh {
+  const b = new Builder();
+  if (id === 'furo') { b.ball('#ffc42e', [0, 0, 0], r); for (let i = 0; i < 46; i++) { const y = 1 - (i + 0.5) / 23, q = Math.sqrt(1 - y * y), a = i * 2.4; b.ball('#f0aa1a', [Math.cos(a) * q * r * 0.97, y * r * 0.97, Math.sin(a) * q * r * 0.97], r * 0.06); } b.cyl('#5a9a3a', [0, r, 0], [r * 0.13, r * 0.18, r * 0.13]).ball('#6aac46', [r * 0.3, r * 1.02, 0], [r * 0.32, r * 0.05, r * 0.16]); }
+  else if (id === 'washitsu') { b.ball('#d8402e', [0, 0, 0], r); for (let i = 0; i < 6; i++) b.add(new THREE.TorusGeometry(r * 1.0, r * 0.05, 6, 36), ['#ffd23d', '#fffaf0', '#4a86b8'][i % 3], { r: [0, i * Math.PI / 6, 0] }); for (const y of [-1, 1]) for (let i = 0; i < 6; i++) b.ball(i % 2 ? '#fffaf0' : '#ffd23d', [Math.cos(i * 1.047) * r * 0.26, y * r * 0.98, Math.sin(i * 1.047) * r * 0.26], [r * 0.2, r * 0.08, r * 0.2]); b.add(new THREE.TorusGeometry(r, r * 0.09, 6, 36), '#2f6b45', { r: [Math.PI / 2, 0, 0] }); }
+  else { b.ball('#e8402e', [0, 0, 0], [r, r * 0.92, r]); for (let i = 0; i < 6; i++) b.ball('#f05a40', [Math.cos(i * 1.047) * r * 0.24, 0, Math.sin(i * 1.047) * r * 0.24], [r * 0.79, r * 0.9, r * 0.79]).ball('#4f8a3a', [Math.cos(i * 1.047) * r * 0.36, r * 0.92, Math.sin(i * 1.047) * r * 0.36], [r * 0.36, r * 0.05, r * 0.12], [0, -i * 1.047, 0]); b.cyl('#4f8a3a', [0, r * 1.02, 0], [r * 0.08, r * 0.3, r * 0.08]); }
+  return b.mesh(shiny);
 }
 
 /** からくり門の扉。金の犬の紋つき */
@@ -169,6 +179,34 @@ export function makeWicket(): { root: THREE.Group; flaps: THREE.Mesh[][]; lamps:
 const wicketMat = (ok: boolean) => new THREE.MeshBasicMaterial({ transparent: true, map: canvasMap((g) => { g.fillStyle = ok ? '#16603c' : '#7a1f1c'; g.beginPath(); g.roundRect(4, 4, 248, 248, 40); g.fill(); g.strokeStyle = ok ? '#8affb0' : '#ff8a7a'; g.lineWidth = 34; g.lineCap = 'round'; g.beginPath(); if (ok) g.arc(128, 128, 68, 0, 7); else { g.moveTo(72, 72); g.lineTo(184, 184); g.moveTo(184, 72); g.lineTo(72, 184); } g.stroke(); }) });
 export const WICKET_ON = wicketMat(true), WICKET_OFF = wicketMat(false);
 
+/** シャボン玉。ふちだけ虹色に光る */
+export function makeBubble(r: number): THREE.Mesh {
+  BUBBLE_MAT ??= new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec3 n, v; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); n = normalize(normalMatrix * normal); v = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
+    fragmentShader: 'varying vec3 n, v; void main(){ vec3 m = normalize(n); float f = 1. - max(0., dot(m, normalize(v))); vec3 c = .72 + .28 * cos(6.283 * (vec3(0., .33, .66) + f * 1.3 + m.y * .5)); float s = smoothstep(.965, .985, dot(m, normalize(vec3(-.45, .6, .66)))) + .7 * smoothstep(.985, .995, dot(m, normalize(vec3(.5, -.45, .74)))); gl_FragColor = vec4(mix(c, vec3(1.), min(1., s)), min(1., .17 + pow(f, 1.8) * .83 + s)); }' });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 20), BUBBLE_MAT); return m;
+}
+let BUBBLE_MAT: THREE.ShaderMaterial | undefined;
+
+/** 道をふさぐ障子4枚。full は張ってある紙、torn は破れた後 */
+export function makeScreen(): { root: THREE.Group; panes: { full: THREE.Mesh; torn: THREE.Mesh }[] } {
+  const root = new THREE.Group(), edges = [-12.1, -5.75, 0, 5.75, 12.1], H = 5.5;
+  const lattice = (g: CanvasRenderingContext2D) => { g.fillStyle = '#8a5a34'; for (let i = 0; i <= 4; i++) g.fillRect(i * 62, 0, 8, 256); for (let i = 0; i <= 5; i++) g.fillRect(0, i * 49.6, 256, 8); };
+  SHOJI ??= [new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.86, side: THREE.DoubleSide, map: canvasMap((g) => { g.fillStyle = '#fffaea'; g.fillRect(0, 0, 256, 256); lattice(g); g.fillStyle = '#ff8f6b'; g.beginPath(); g.ellipse(128, 146, 30, 25, 0, 0, 7); g.fill(); for (const [x, y] of [[90, 114], [114, 92], [142, 92], [166, 114]]) { g.beginPath(); g.ellipse(x, y, 11, 15, 0, 0, 7); g.fill(); } }) }),
+    new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, alphaTest: 0.3, map: canvasMap((g) => { g.fillStyle = '#fffaea'; g.fillRect(0, 0, 256, 256); lattice(g); g.globalCompositeOperation = 'destination-out'; g.beginPath(); for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283, q = i % 2 ? 92 : 122; g.lineTo(128 + Math.cos(a) * q, 132 + Math.sin(a) * q * 1.04); } g.fill(); g.globalCompositeOperation = 'source-over'; }) })];
+  const panes = [0, 1, 2, 3].map((i) => { const l = edges[i] + 0.3, w = edges[i + 1] - 0.3 - l, [full, torn] = SHOJI!.map((mat) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H).translate(0, -H / 2, 0), mat); m.position.set(l + w / 2, H + 0.15, 0); root.add(m); return m; }); return { full, torn }; });
+  return { root, panes };
+}
+let SHOJI: THREE.MeshBasicMaterial[] | undefined;
+
+/** おにぎりの具。0: ごはん, 1: 梅干し, 2: のり */
+export function makeFood(kind: number): THREE.Mesh {
+  const b = new Builder();
+  if (kind === 0) { b.add(new THREE.CylinderGeometry(1.25, 0.6, 1, 16), '#4a86d8', { p: [0, -0.5, 0] }).cyl('#ffffff', [0, 0, 0], [1.28, 0.16, 1.28]).cyl('#4a86d8', [0, -1.05, 0], [0.6, 0.2, 0.6]).ball('#fffdf4', [0, 0.1, 0], [1.1, 0.95, 1.1]); for (let i = 0; i < 12; i++) b.ball(i % 2 ? '#ffffff' : '#ece6d4', [Math.cos(i * 2.4) * 0.75, 0.55 + (i % 3) * 0.17, Math.sin(i * 2.4) * 0.75], [0.2, 0.13, 0.13], [0, i, 0]); }
+  else if (kind === 1) { b.ball('#e02e2e', [0, 0, 0], [1.1, 1, 1.1]); for (let i = 0; i < 7; i++) b.ball(i % 2 ? '#c41f2a' : '#f0484a', [Math.cos(i * 0.9) * 0.4, 0.1 + (i % 2) * 0.12, Math.sin(i * 0.9) * 0.4], [0.76, 0.86, 0.76]); b.ball('#58b04a', [0.3, 1.02, 0], [0.75, 0.1, 0.4], [0, 0.5, 0.2]).ball('#58b04a', [-0.35, 0.98, 0.1], [0.62, 0.1, 0.36], [0, -0.6, -0.2]); }
+  else { b.box('#ffd23d', [0, 0, 0], [2.24, 2.5, 0.12]).box('#14402a', [0, 0, 0], [1.96, 2.22, 0.2]); for (let i = 0; i < 14; i++) b.ball(i % 3 ? '#2f7a4c' : '#ffe3a3', [Math.sin(i * 2.4) * 0.8, Math.cos(i * 1.7) * 0.95, 0], [0.09, 0.12, 0.13]); }
+  return b.mesh(glow, false);
+}
+
 /** 踏切の警報機（1本分）。lamps は交互に光らせる2つの赤い灯、bar は下りる棒 */
 export function makeSignal(side: number): { root: THREE.Group; lamps: THREE.Mesh[]; bar: THREE.Group } {
   const root = new THREE.Group(), b = new Builder(), bar = new THREE.Group(), k = new Builder();
@@ -191,12 +229,12 @@ export function makeMirror(w: number): { root: THREE.Group; glass: THREE.Mesh } 
 }
 
 /** 溶岩だまり。rim はいちばん広がったときの焦げあと */
-export function makeLava(r: number): { root: THREE.Group; pool: THREE.Mesh } {
+export function makeLava(r: number, stove = false): { root: THREE.Group; pool: THREE.Mesh } {
   const root = new THREE.Group(), rim = new THREE.Mesh(new THREE.CircleGeometry(r * 1.06, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a1416', transparent: true, opacity: 0.6, depthWrite: false }));
   LAVA_MAT ??= new THREE.MeshBasicMaterial({ map: canvasMap((g) => { g.fillStyle = '#ff5a1a'; g.fillRect(0, 0, 256, 256); let q = 7; const n = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 60; i++) { g.fillStyle = ['#ffb02e', '#ffe15a', '#e03a12', '#ff7a1e'][i % 4]; g.beginPath(); g.ellipse(n() * 256, n() * 256, 8 + n() * 24, 5 + n() * 14, n() * 3, 0, 7); g.fill(); } g.strokeStyle = '#fff0a0'; g.lineWidth = 12; g.beginPath(); g.arc(128, 128, 121, 0, 7); g.stroke(); }) });
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), LAVA_MAT); rim.position.y = 0.07; pool.position.y = 0.11; root.add(rim, pool); return { root, pool };
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), stove ? (STOVE_MAT ??= new THREE.MeshBasicMaterial({ map: canvasMap((g) => { g.fillStyle = '#2a3a8a'; g.fillRect(0, 0, 256, 256); for (const [n, r0, r1, w, c] of [[26, 60, 126, 13, '#3a86f0'], [26, 56, 108, 9, '#8ad8ff'], [18, 26, 62, 10, '#ffb02e'], [18, 20, 44, 7, '#fff0a0']] as const) { g.fillStyle = c; for (let i = 0; i < n; i++) { const a = i / n * 6.283, m = (r0 + r1) / 2; g.save(); g.translate(128 + Math.cos(a) * m, 128 + Math.sin(a) * m); g.rotate(a); g.beginPath(); g.ellipse(0, 0, (r1 - r0) / 2, w * 0.62, 0, 0, 7); g.fill(); g.restore(); } } }) })) : LAVA_MAT); rim.position.y = 0.07; pool.position.y = 0.11; root.add(rim, pool); return { root, pool };
 }
-let LAVA_MAT: THREE.MeshBasicMaterial | undefined;
+let LAVA_MAT: THREE.MeshBasicMaterial | undefined, STOVE_MAT: THREE.MeshBasicMaterial | undefined;
 function canvasMap(draw: (g: CanvasRenderingContext2D) => void) { const c = document.createElement('canvas'); c.width = c.height = 256; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 
 /** つきたてのおもち（木の台つき）。mochi だけを伸び縮みさせる */

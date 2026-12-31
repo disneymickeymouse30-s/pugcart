@@ -32,7 +32,7 @@ export class Builder {
   cyl(color: string, p: V3, s: V3, r?: V3) { return this.add(this.low ? LOW.cyl : G.cyl, color, { p, s, r }); }
   cone(color: string, p: V3, s: V3, r?: V3) { return this.add(this.low ? LOW.cone : G.cone, color, { p, s, r }); }
 
-  geometry() { const g = mergeGeometries(this.parts); this.parts = []; return g; }
+  geometry() { const g = this.parts.length ? mergeGeometries(this.parts) : new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)); this.parts = []; return g; }
   mesh(mat: THREE.Material, shadow = true) {
     const m = new THREE.Mesh(this.geometry(), mat); m.castShadow = shadow; m.receiveShadow = shadow; return m;
   }

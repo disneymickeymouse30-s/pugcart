@@ -333,6 +333,29 @@ describe('電車コースカップの仕掛け', () => {
   it('レールの上でドリフトボタンを押すと、飛び降りる', () => { const t = T('yako'), z = t.slides[0], k = new Kart(RACERS[0], 0); k.place3(t, z.s0 + 10, t.slideD(z, z.s0 + 10)); k.speed = 28; k.update(DT, go, t, () => {}); expect(k.rail).toBe(true); k.update(DT, { ...go, drift: true }, t, () => {}); expect(k.rail).toBe(false); expect(k.grounded).toBe(false); for (let i = 0; i < 20; i++) k.update(DT, go, t, () => {}); expect(k.y - k.proj.y).toBeGreaterThan(0.8); });
 });
 
+describe('おうちカップの仕掛け', () => {
+  const T = (id: string) => new Track(COURSES.find((c) => c.id === id)!);
+  const race = (id: string) => { const ev: string[] = [], r = new Race(T(id), 0, (e) => ev.push(e.type), rng(3)); r.countdown = 0; r.karts.slice(1).forEach((k) => { k.place3(r.track, r.track.length * 0.98, 0); k.finish = 1; }); return { ev, r, t: r.track, k: r.karts[0] }; };
+  const go = { ...noControls(), throttle: 1 }, aim = (t: Track, k: Kart, d: number) => { const p = t.at(k.proj.s + 9, d); k.h = Math.atan2(p.x - k.x, p.z - k.z); };
+  it('シャボン玉に入ると浮いて進み、時間がたつと割れて着地する', () => {
+    const { ev, r, t, k } = race('furo'), q = t.bubbles[2]; k.place3(t, q.s - 1, t.bubbleD(q, 0)); k.speed = 24; let top = 0;
+    for (let i = 0; i < 60 * 4; i++) { aim(t, k, 0); r.update(DT, go); top = Math.max(top, k.y - k.proj.y); } expect(ev.filter((e) => e === 'bubble').length).toBeGreaterThan(0); expect(ev).toContain('pop'); expect(ev).toContain('land'); expect(top).toBeGreaterThan(3.5); expect(top).toBeLessThan(9); expect(k.grounded).toBe(true);
+  });
+  it('シャボン玉は、攻撃の身代わりになる', () => { const k = new Kart(RACERS[0], 0); k.bubble = 1; expect(k.hit(1)).toBe(false); expect(k.bubble).toBe(0); expect(k.spin).toBe(0); });
+  it('シャボン玉の中でドリフトボタンを押すと、降りて着地で加速する', () => {
+    const { r, t, k } = race('furo'), q = t.bubbles[2]; k.place3(t, q.s - 1, t.bubbleD(q, 0)); k.speed = 24; for (let i = 0; i < 40; i++) { aim(t, k, 0); r.update(DT, go); } expect(k.bubble).toBeGreaterThan(0); r.update(DT, { ...go, drift: true }); expect(k.bubble).toBe(0); let b = 0; for (let i = 0; i < 60; i++) { aim(t, k, 0); r.update(DT, go); b = Math.max(b, k.boost); } expect(b).toBeGreaterThan(0);
+  });
+  it('障子を破ると加速する。破れた所は張り替わるまで加速しない', () => {
+    const { ev, r, t, k } = race('washitsu'), run = (d: number) => { k.place3(t, t.screens[0] - 5, d); k.speed = 27; k.boost = k.gated = 0; const n = ev.filter((e) => e === 'rip').length; for (let i = 0; i < 20; i++) { aim(t, k, d); r.update(DT, go); } return ev.filter((e) => e === 'rip').length - n; };
+    expect(run(3)).toBe(1); expect(k.boost).toBeGreaterThan(0); expect(run(3)).toBe(0); expect(run(-3)).toBe(1); for (let i = 0; i < 60 * 5; i++) { k.place3(t, 5, 0); r.update(DT, noControls()); } expect(run(3)).toBe(1);
+  });
+  it('3つの具がそろうと、おにぎりが完成して加速する。同じ具は重ねて拾わない', () => {
+    const { ev, r, t, k } = race('daidokoro'), take = (kind: number) => { const q = t.foods.find((o, i) => o.kind === kind && r.foods[i] <= 0)!; k.place3(t, q.s, q.d); r.update(DT, noControls()); };
+    take(0); take(0); expect(k.food).toBe(1); take(1); expect(ev.filter((e) => e === 'food')).toHaveLength(2); expect(ev).not.toContain('onigiri'); take(2); expect(ev).toContain('onigiri'); expect(k.food).toBe(0); expect(k.boost).toBeGreaterThan(1); expect(k.nori).toBeGreaterThan(0);
+  });
+  it('具の列には、どこでも3種類がひとつずつ並ぶ', () => { for (const [, ks] of COURSES.find((c) => c.id === 'daidokoro')!.foods!) expect([...ks].sort()).toEqual([0, 1, 2]); });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
   const used = new Set<string>();
   afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
@@ -354,6 +377,9 @@ describe.each(COURSES)('レース $name', (course) => {
     if (course.sheep) { expect(seen.sheep).toBeGreaterThan(0); expect(seen.sheep).toBeLessThan(60); }
     if (course.flashes) expect(seen.flash).toBeGreaterThan(20);
     if (course.trains) { expect(seen.alarm).toBeGreaterThan(20); expect(seen.hit ?? 0).toBeLessThan(40); }
+    if (course.bubbles) { expect(seen.bubble).toBeGreaterThan(20); expect(seen.pop).toBeGreaterThan(20); }
+    if (course.screens) expect(seen.rip).toBeGreaterThan(40);
+    if (course.foods) { expect(seen.food).toBeGreaterThan(40); expect(seen.onigiri).toBeGreaterThan(20); }
     if (course.mirrors) expect(seen.warp).toBeGreaterThan(20);
     if (course.lavas) { expect(seen.burn).toBeGreaterThan(0); expect(seen.burn).toBeLessThan(80); }
     if (course.glides) { expect(seen.glide).toBeGreaterThan(8 * course.glides.length * LAPS - 6); expect(seen.ring).toBeGreaterThan(10); }

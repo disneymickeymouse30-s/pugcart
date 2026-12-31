@@ -57,6 +57,13 @@ export const TICKET_R = 2.2;
 export const POSTS = [-5.75, 0, 5.75];
 export const RAIL_H = 0.4;
 
+/** シャボン玉：当たる半径、浮く高さ、続く秒数。破れた障子が張り替わる秒数。具を拾える半径 */
+export const BUBBLE_R = 2.9;
+export const BUBBLE_H = 5;
+export const BUBBLE_T = 2.3;
+export const REPAPER = 5;
+export const FOOD_R = 2.1;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -76,6 +83,7 @@ export interface Drone { s: number; h: number; period: number; phase: number }
 export interface Comet { s: number; phase: number }
 export interface Tram { s: number; d: number }
 export interface Slide { s0: number; s1: number; ds: number[] }
+export interface Food extends Spot { kind: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -133,6 +141,11 @@ export class Track {
   readonly wickets: number[];
   /** 飛び乗れるレール */
   readonly slides: Slide[];
+  /** シャボン玉の、ゆれの中心 */
+  readonly bubbles: Spot[];
+  /** 障子の位置（m） */
+  readonly screens: number[];
+  readonly foods: Food[];
   /** 左右交互に光る加速板 */
   readonly flashes: Flash[];
   readonly bagRows: { s: number; ds: number[] }[];
@@ -183,6 +196,9 @@ export class Track {
     this.tickets = (course.tickets ?? []).flatMap(([f, ds]) => ds.map((d) => spot(L * f, d)));
     this.wickets = (course.wickets ?? []).map((f) => L * f);
     this.slides = (course.slides ?? []).map(([f, len, ds]) => ({ s0: L * f, s1: L * f + len, ds }));
+    this.bubbles = (course.bubbles ?? []).map(([f, d]) => spot(L * f, d));
+    this.screens = (course.screens ?? []).map((f) => L * f);
+    this.foods = (course.foods ?? []).flatMap(([f, ks]) => ks.map((kind, i) => ({ ...spot(L * f, (i - 1) * 4.6), kind })));
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -253,6 +269,9 @@ export class Track {
     const u = Math.max(0, Math.min(0.9999, (s - z.s0) / (z.s1 - z.s0))) * (z.ds.length - 1), i = Math.floor(u), f = u - i;
     return z.ds[i] + (z.ds[i + 1] - z.ds[i]) * f * f * (3 - 2 * f);
   }
+
+  /** 時刻 t のシャボン玉の横位置 */
+  bubbleD(b: Spot, t: number) { return b.d + Math.sin(t * 0.9 + b.s) * 1.8; }
 
   mirrorD(m: Rock, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 6.5; }
 
