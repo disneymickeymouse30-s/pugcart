@@ -29,6 +29,8 @@ export class Kart {
   whirl = false; lights = 0;
   /** 続けて踏んだおもちの数。羊にぶつかった直後の猶予 */
   mochi = 0; fluff = 0;
+  /** しっぽに火がついている残り秒数 */
+  burn = 0;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -57,7 +59,7 @@ export class Kart {
   }
 
   update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
-    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff'] as const) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff', 'burn'] as const) this[k] = Math.max(0, this[k] - dt);
     const r = this.racer, spinning = this.spin > 0, g = track.gravity;
     const steer = spinning ? 0 : c.steer;
     this.steer += (steer - this.steer) * Math.min(1, dt * 10);
@@ -65,6 +67,8 @@ export class Kart {
     let max = this.maxSpeed * this.pace;
     if (this.slow > 0) max *= 0.6;
     if (this.nori > 0) max *= 1.13;
+    // しっぽに火：速いが、右へ左へふらつく
+    if (this.burn > 0) { max *= 1.2; this.speed += Math.max(0, max - this.speed) * 2.5 * dt; this.h += Math.sin(this.burn * 9) * 1.9 * dt; }
     if (this.boost > 0) max *= 1.34;
     else if (this.offroad && this.grounded) max *= 0.55;
     if (this.wet && this.boost <= 0) max *= 0.7;

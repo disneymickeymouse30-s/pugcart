@@ -231,6 +231,44 @@ describe('初夢カップの仕掛け', () => {
   });
 });
 
+describe('大冒険カップの仕掛け', () => {
+  const byId = (id: string) => new Track(COURSES.find((c) => c.id === id));
+  it('踏切は、電車が道に入る2秒ほど前から警報が鳴り、半分以上の時間は渡れる', () => {
+    const t = byId('sakura');
+    for (const r of t.rails) {
+      let first = -1, block = -1, blocked = 0, n = 0;
+      for (let q = 0; q < r.period; q += 0.02) { const a = t.trainAt(r, (q / r.period - r.phase + 1) * r.period); n++; if (a.ring && first < 0) first = q; if (a.block) { blocked++; if (block < 0) block = q; } }
+      expect(first).toBeLessThan(0.05); expect(block - first).toBeGreaterThan(2); expect(blocked / n).toBeLessThan(0.35);
+    }
+  });
+  it('電車にぶつかるとスリップして外へはじかれ、通りぬけられない。毛布なら防ぐ', () => {
+    const t = byId('sakura'), r = t.rails[0];
+    for (const shield of [0, 9]) {
+      const ev: string[] = [], race = new Race(t, 0, (e) => { if ('kart' in e && e.kart.index === 0) ev.push(e.type); }, rng(3)), k = race.karts[0]; race.countdown = 0;
+      race.time = (1 - r.phase) * r.period + 3.6; k.place3(t, r.s - 5, 0); k.speed = 25; k.shield = shield; for (let i = 0; i < 30; i++) race.update(DT, noControls());
+      expect(ev).toContain(shield ? 'blocked' : 'hit'); if (!shield) expect(k.proj.s).toBeLessThan(r.s - 2.5);
+    }
+  });
+  it('鏡に入ると38m先へ進み、道の上に出て、走った距離も増える', () => {
+    const t = byId('obake');
+    for (const m of t.mirrors) {
+      const ev: string[] = [], race = new Race(t, 0, (e) => { if ('kart' in e && e.kart.index === 0) ev.push(e.type); }, rng(3)), k = race.karts[0]; race.countdown = 0; race.time = 2;
+      k.place3(t, m.s, t.mirrorD(m, 2 + DT)); const d0 = k.dist, a0 = k.h - t.at(k.proj.s).h; race.update(DT, noControls());
+      expect(ev.filter((e) => e === 'warp')).toHaveLength(1); expect(k.proj.s - m.s).toBeCloseTo(38, 0); expect(k.dist - d0).toBeCloseTo(38, 0); expect(Math.abs(k.proj.d)).toBeLessThan(7.5);
+      expect(Math.cos(k.h - t.at(k.proj.s).h - a0)).toBeGreaterThan(0.999); expect(k.y).toBeCloseTo(t.at(k.proj.s).y, 0);
+    }
+  });
+  it('溶岩にふれると火がついて速くなり、跳んでいれば平気', () => {
+    const t = byId('kazan'), l = t.lavas[0];
+    for (const air of [false, true]) {
+      const race = new Race(t, 0, () => {}, rng(3)), k = race.karts[0]; race.countdown = 0; k.place3(t, l.s, l.d); k.speed = 20; if (air) { k.grounded = false; k.y += 4; k.vy = 5; }
+      race.update(DT, noControls()); expect(k.burn > 0).toBe(!air);
+      if (!air) { let top = 0; for (let i = 0; i < 80; i++) { race.update(DT, { ...noControls(), throttle: 1 }); top = Math.max(top, k.speed); } expect(top).toBeGreaterThan(k.maxSpeed * 1.05); }
+    }
+  });
+  it('溶岩はいちばん大きいときでも、横をよけて通れる', () => { for (const l of byId('kazan').lavas) expect(WALL_D + Math.abs(l.d) - l.r).toBeGreaterThan(5); });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
   const used = new Set<string>();
   afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
@@ -251,6 +289,9 @@ describe.each(COURSES)('レース $name', (course) => {
     if (course.mochis) expect(seen.mochi).toBeGreaterThan(20);
     if (course.sheep) { expect(seen.sheep).toBeGreaterThan(0); expect(seen.sheep).toBeLessThan(60); }
     if (course.flashes) expect(seen.flash).toBeGreaterThan(20);
+    if (course.trains) { expect(seen.alarm).toBeGreaterThan(20); expect(seen.hit ?? 0).toBeLessThan(40); }
+    if (course.mirrors) expect(seen.warp).toBeGreaterThan(20);
+    if (course.lavas) { expect(seen.burn).toBeGreaterThan(0); expect(seen.burn).toBeLessThan(80); }
     if (course.belts) expect(seen.belt).toBeGreaterThan(0);
     if (course.winds) expect(seen.wind).toBeGreaterThan(0);
     if (course.ice) expect(seen.ice).toBeGreaterThan(0);

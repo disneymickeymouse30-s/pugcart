@@ -9,6 +9,9 @@ import { kaseki } from './scene-kaseki';
 import { hanabi, HANABI_TEXT, WATER_Y } from './scene-hanabi';
 import { hitsuji } from './scene-hitsuji';
 import { mochi, MOCHI_TEXT } from './scene-mochi';
+import { kazan } from './scene-kazan';
+import { obake } from './scene-obake';
+import { sakura, SAKURA_TEXT } from './scene-sakura';
 import { hotaru } from './scene-hotaru';
 import { kaitei } from './scene-kaitei';
 import { kojo, KOJO_TEXT } from './scene-kojo';
@@ -20,7 +23,7 @@ import { THEMES } from './themes';
 import { ROAD_HALF, WALL_D, type Track, type Zone } from './track';
 
 /** 看板に使う全文字（字体の先読み用） */
-export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + COURSES.map((c) => c.gate + c.name).join('');
+export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + SAKURA_TEXT + COURSES.map((c) => c.gate + c.name).join('');
 export const DISPLAY = '"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -52,7 +55,7 @@ export function buildWorld(track: Track): World {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       sun: { value: T.sunDir.clone().normalize() }, a0: { value: c3(T.sky[0]) }, a1: { value: c3(T.sky[1]) }, a2: { value: c3(T.sky[2]) }, a3: { value: c3(T.sky[3]) },
-      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon || river || track.course.id === 'hotaru' ? 1 : 0 },
+      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon || river || ['hotaru', 'obake'].includes(track.course.id) ? 1 : 0 },
     },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; uniform vec3 sun, a0, a1, a2, a3, band, halo; uniform float disc, stars;
@@ -184,7 +187,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi, sakura, obake, kazan })[track.course.id](ctx);
 
   // ── スタートゲート ──
   const st = track.at(0); b.origin(st.x, st.y, st.z, st.h);

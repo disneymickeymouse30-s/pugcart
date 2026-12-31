@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { CAR_GAP, BOLT_R, BOLT_WARN, MIRROR_W, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -10,8 +10,8 @@ export const LIGHTS = 5;
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'light' | 'shine' | 'sheep' | 'flash'; kart: Kart }
-  | { type: 'bounce' | 'splat' | 'thunder'; x: number; y: number; z: number };
+  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn'; kart: Kart }
+  | { type: 'bounce' | 'splat' | 'thunder' | 'alarm'; x: number; y: number; z: number };
 
 export interface Shot {
   id: number; kind: 'mud' | 'ball'; owner: Kart;
@@ -76,7 +76,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes();
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas();
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -164,6 +164,49 @@ export class Race {
         const shielded = k.shield > 0;
         if (k.hit(1.15)) this.emit({ type: 'hit', kart: k });
         else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
+  private hitTrains(dt: number) {
+    const T = this.track;
+    for (const r of T.rails) {
+      const q = T.trainAt(r, this.time);
+      if (q.ring && Math.floor(q.since / 0.42) !== Math.floor((q.since - dt) / 0.42)) { const p = T.at(r.s); this.emit({ type: 'alarm', x: p.x, y: p.y, z: p.z }); }
+      if (!q.block) continue;
+      for (const k of this.karts) {
+        const off = T.wrapS(k.proj.s - r.s + 10) - 10;
+        if (Math.abs(off) > 2.9 || k.y - k.proj.y > 4 || !q.cars.some((d) => Math.abs(d - k.proj.d) < CAR_GAP / 2 + 0.9)) continue;
+        const shielded = k.shield > 0;
+        if (k.hit(1.15)) { const s = off > 0 ? 1 : -1; k.speed = 0; k.kx = k.proj.tx * s * 16; k.kz = k.proj.tz * s * 16; this.emit({ type: 'hit', kart: k }); }
+        else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
+  /** ワープ鏡：横位置と向きを保ったまま、先へ飛ばす */
+  private hitMirrors() {
+    const T = this.track;
+    for (const m of T.mirrors) {
+      const d = T.mirrorD(m, this.time);
+      for (const k of this.karts) {
+        const off = T.wrapS(k.proj.s - m.s + 10) - 10;
+        if (Math.abs(off) > 1 || Math.abs(k.proj.d - d) > MIRROR_W || k.y - k.proj.y > 4) continue;
+        const a = T.at(k.proj.s), p = T.at(k.proj.s + WARP, k.proj.d), up = k.y - k.proj.y;
+        k.x = p.x; k.y = p.y + up; k.z = p.z; k.h += p.h - a.h; k.dist += WARP; k.proj = T.project(p.x, p.z);
+        this.emit({ type: 'warp', kart: k });
+      }
+    }
+  }
+
+  private hitLavas() {
+    for (const l of this.track.lavas) {
+      const r = this.track.lavaR(l, this.time);
+      for (const k of this.karts) {
+        if (!k.grounded || k.fluff > 0 || k.spin > 0 || Math.hypot(k.x - l.x, k.z - l.z) > r) continue;
+        k.fluff = 2.4;
+        if (k.shield > 0) { k.shield = 0; this.emit({ type: 'blocked', kart: k }); continue; }
+        k.burn = 1.8; k.drift = 0; k.charge = 0; k.vy = 5; k.grounded = false; this.emit({ type: 'burn', kart: k });
       }
     }
   }
@@ -317,6 +360,16 @@ export class Race {
       const ahead = T.wrapS(f.s0 - k.proj.s);
       if (ahead < 34 && k.index % 3) { lane = T.flashAt(f, this.time + ahead / Math.max(10, k.speed) + 0.08).side * FLASH_D; break; }
     }
+    // ワープ鏡：ねらう犬は鏡ごとに変わる
+    for (const [i, m] of T.mirrors.entries()) {
+      const ahead = T.wrapS(m.s - k.proj.s);
+      if (ahead < 40 && (k.index * 3 + i * 5) % 8 < 4) lane = T.mirrorD(m, this.time + ahead / Math.max(10, k.speed));
+    }
+    // 溶岩：着くころの大きさを読んでよける
+    for (const l of T.lavas) {
+      const ahead = T.wrapS(l.s - k.proj.s), r = T.lavaR(l, this.time + ahead / Math.max(10, k.speed)) + 1;
+      if (ahead < 42 && Math.abs(lane - l.d) < r) lane = l.d > 0 || (!l.d && lane < 0) ? l.d - r - 0.8 : l.d + r + 0.8;
+    }
     // からくり門：着くころに開いている側へ
     for (const g of T.gates) {
       const ahead = T.wrapS(g.s - k.proj.s);
@@ -333,6 +386,13 @@ export class Race {
     const err = angleDiff(Math.atan2(t.x - k.x, t.z - k.z), k.h);
     c.steer = Math.max(-1, Math.min(1, -err * 3.2));
     c.throttle = 1;
+    // 踏切：着くころに電車がふさいでいそうなら、手前で待つ
+    for (const r of T.rails) {
+      const ahead = T.wrapS(r.s - k.proj.s) - 5;
+      if (ahead < 0 || ahead > 42 || k.finish) continue;
+      const eta = ahead / Math.max(9, k.speed);
+      if ([0, 0.25, 0.5].some((q) => T.trainAt(r, this.time + eta + q).block)) { c.throttle = 0; if (k.speed > 5 && ahead < k.speed * 0.7 + 4) c.brake = 1; }
+    }
     if (k.item) {
       b.itemT -= dt;
       if (b.itemT <= 0) {

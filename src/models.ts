@@ -128,6 +128,49 @@ export function makeDoor(w: number, h: number): THREE.Mesh {
   return b.mesh(matte);
 }
 
+/** 電車の1両。進む向きは +z。先頭は鼻ぺちゃ犬の顔 */
+export function makeCar(front: boolean): THREE.Mesh {
+  const b = new Builder(), c = '#e86a4a', w = '#fff3dc';
+  b.box(c, [0, 1.75, 0], [3.7, 1.8, 8.3]).box(w, [0, 3.2, 0], [3.7, 1.5, 8.3]).box('#8a4a3a', [0, 4.15, 0], [3.5, 0.5, 8.1]).box('#4a4048', [0, 0.6, 0], [3, 0.6, 7.6]);
+  for (const x of [-1, 1]) { for (let i = 0; i < 4; i++) b.box('#6fc4dc', [x * 1.87, 3.2, -2.9 + i * 1.95], [0.06, 1, 1.35]); for (const z of [-2.8, -1.5, 1.5, 2.8]) b.cyl('#33201f', [x * 1.25, 0.45, z], [0.48, 0.3, 0.48], [0, 0, Math.PI / 2]); }
+  if (front) {
+    b.ball('#e2b37a', [0, 2.5, 4], [1.85, 1.95, 1.1]).ball('#4a332c', [0, 1.95, 4.9], [1.05, 0.7, 0.45]).ball('#1a1010', [0, 2.35, 5.25], [0.34, 0.22, 0.18]);
+    for (const x of [-1, 1]) b.ball('#fffdf6', [x * 0.95, 2.95, 4.75], 0.46).ball('#1a1010', [x * 0.95, 2.95, 5], [0.3, 0.32, 0.26]).ball('#ffffff', [x * 0.85, 3.07, 5.24], 0.08).ball('#4a332c', [x * 1.6, 4.1, 3.9], [0.55, 0.35, 0.5], [0, 0, -x * 0.5]);
+    b.ball('#fff0a0', [0, 4.35, 4.1], [0.4, 0.35, 0.35]);
+  }
+  return b.mesh(matte);
+}
+
+/** 踏切の警報機（1本分）。lamps は交互に光らせる2つの赤い灯、bar は下りる棒 */
+export function makeSignal(side: number): { root: THREE.Group; lamps: THREE.Mesh[]; bar: THREE.Group } {
+  const root = new THREE.Group(), b = new Builder(), bar = new THREE.Group(), k = new Builder();
+  for (let i = 0; i < 6; i++) b.cyl(i % 2 ? '#33201f' : '#ffd23d', [0, 0.45 + i * 0.8, 0], [0.15, 0.8, 0.15]);
+  for (const a of [0.6, -0.6]) b.box('#ffd23d', [0, 5.1, 0], [2.4, 0.36, 0.12], [0, 0, a]).box('#33201f', [0, 5.1, 0.02], [0.7, 0.37, 0.13], [0, 0, a]);
+  b.box('#33201f', [0, 3.6, 0], [2, 0.8, 0.2]);
+  for (let i = 0; i < 6; i++) k.box(i % 2 ? '#33201f' : '#ffd23d', [side * (0.4 + i * 0.75), 0, 0], [0.75, 0.18, 0.14]);
+  bar.position.set(0, 1.1, 0.3); bar.add(k.mesh(matte)); bar.userData.s = side;
+  const lamps = [-1, 1].map((x) => { const m = new THREE.Mesh(G.ball, LAMP_OFF); m.scale.set(0.32, 0.32, 0.18); m.position.set(x * 0.58, 3.6, -0.12); return m; });
+  root.add(b.mesh(matte), bar, ...lamps); return { root, lamps, bar };
+}
+export const LAMP_OFF = new THREE.MeshBasicMaterial({ color: '#5a1f1f' }), LAMP_ON = new THREE.MeshBasicMaterial({ color: '#ff4030' });
+
+/** ワープ鏡。glass はゆらめかせる */
+export function makeMirror(w: number): { root: THREE.Group; glass: THREE.Mesh } {
+  const root = new THREE.Group(), b = new Builder();
+  b.add(new THREE.TorusGeometry(1, 0.11, 8, 30), '#f2c14e', { s: [w, 2.6, 1.6] }).ball('#f2c14e', [0, 2.75, 0], [0.5, 0.4, 0.3]); for (const x of [-1, 1]) b.ball('#f2c14e', [x * 0.5, 3.05, 0], [0.24, 0.3, 0.2]).cone('#8a6ac8', [x * w * 0.75, -2.2, 0], [0.5, 1, 0.5]);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(1, 36), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.88, side: THREE.DoubleSide, map: canvasMap((g) => { const f = g.createRadialGradient(128, 128, 6, 128, 128, 128); f.addColorStop(0, '#ffffff'); f.addColorStop(0.35, '#8ff4ff'); f.addColorStop(0.75, '#6a8cff'); f.addColorStop(1, '#8a4ad8'); g.fillStyle = f; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#ffffffb0'; g.lineWidth = 7; for (let a = 0; a < 3; a++) { g.beginPath(); for (let i = 0; i < 40; i++) { const u = a * 2.094 + i * 0.13, r = 8 + i * 3; g.lineTo(128 + Math.cos(u) * r, 128 + Math.sin(u) * r); } g.stroke(); } }) }));
+  const pane = new THREE.Group(); pane.scale.set(w * 0.96, 2.5, 1); pane.add(glass); const frame = b.mesh(shiny); for (const o of [pane, frame]) o.position.y = 2.75; root.add(pane, frame); return { root, glass };
+}
+
+/** 溶岩だまり。rim はいちばん広がったときの焦げあと */
+export function makeLava(r: number): { root: THREE.Group; pool: THREE.Mesh } {
+  const root = new THREE.Group(), rim = new THREE.Mesh(new THREE.CircleGeometry(r * 1.06, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a1416', transparent: true, opacity: 0.6, depthWrite: false }));
+  LAVA_MAT ??= new THREE.MeshBasicMaterial({ map: canvasMap((g) => { g.fillStyle = '#ff5a1a'; g.fillRect(0, 0, 256, 256); let q = 7; const n = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 60; i++) { g.fillStyle = ['#ffb02e', '#ffe15a', '#e03a12', '#ff7a1e'][i % 4]; g.beginPath(); g.ellipse(n() * 256, n() * 256, 8 + n() * 24, 5 + n() * 14, n() * 3, 0, 7); g.fill(); } g.strokeStyle = '#fff0a0'; g.lineWidth = 12; g.beginPath(); g.arc(128, 128, 121, 0, 7); g.stroke(); }) });
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), LAVA_MAT); rim.position.y = 0.07; pool.position.y = 0.11; root.add(rim, pool); return { root, pool };
+}
+let LAVA_MAT: THREE.MeshBasicMaterial | undefined;
+function canvasMap(draw: (g: CanvasRenderingContext2D) => void) { const c = document.createElement('canvas'); c.width = c.height = 256; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+
 /** つきたてのおもち（木の台つき）。mochi だけを伸び縮みさせる */
 export function makeMochi(r: number): { root: THREE.Group; mochi: THREE.Mesh } {
   const base = new Builder(), m = new Builder(), root = new THREE.Group();

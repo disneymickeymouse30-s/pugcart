@@ -23,6 +23,16 @@ export const MOCHI_GAP = 20;
 export const FLASH_D = 3.9;
 export const FLASH_W = 2.5;
 
+/** 電車：両数、1両の間隔、速さ、来る前に警報が鳴る秒数、トンネルの横位置 */
+export const CARS = 4;
+export const CAR_GAP = 9;
+export const TRAIN_V = 32;
+export const TRAIN_WARN = 2.4;
+export const TUNNEL_D = 32;
+/** ワープ鏡の幅の半分と、進む距離 */
+export const MIRROR_W = 2.1;
+export const WARP = 38;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -35,6 +45,8 @@ export interface Whirl extends Spot { r: number }
 export interface Bolt extends Spot { period: number; phase: number }
 export interface Herd { s: number; n: number; period: number; phase: number; dir: number }
 export interface Flash { s0: number; s1: number; period: number; phase: number }
+export interface Rail { s: number; period: number; phase: number; dir: number }
+export interface Lava extends Spot { r: number; period: number; phase: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -70,6 +82,10 @@ export class Track {
   readonly mochis: Spot[];
   /** 道を横切る羊の群れ */
   readonly herds: Herd[];
+  readonly rails: Rail[];
+  readonly mirrors: Rock[];
+  /** 溶岩だまり */
+  readonly lavas: Lava[];
   /** 左右交互に光る加速板 */
   readonly flashes: Flash[];
   readonly bagRows: { s: number; ds: number[] }[];
@@ -104,6 +120,9 @@ export class Track {
     this.mochis = (course.mochis ?? []).flatMap(([f, d, n]) => Array.from({ length: n }, (_, i) => spot(L * f + i * MOCHI_GAP, d)));
     this.herds = (course.sheep ?? []).map(([f, n, period, phase, dir]) => ({ s: L * f, n, period, phase, dir }));
     this.flashes = (course.flashes ?? []).map(([f, period, phase]) => ({ s0: L * f, s1: L * f + 6, period, phase }));
+    this.rails = (course.trains ?? []).map(([f, period, phase, dir]) => ({ s: L * f, period, phase, dir }));
+    this.mirrors = (course.mirrors ?? []).map(([f, period, phase]) => ({ s: L * f, period, phase }));
+    this.lavas = (course.lavas ?? []).map(([f, d, r, period, phase]) => ({ ...spot(L * f, d), r, period, phase }));
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -153,6 +172,17 @@ export class Track {
 
   /** 時刻 t に光っている側（-1: 左, 1: 右）と、入れ替わるまでの秒数 */
   flashAt(f: Flash, t: number) { const q = wrap(t / f.period + f.phase, 1) * 2; return { side: q < 1 ? -1 : 1, left: (1 - q % 1) * f.period / 2 }; }
+
+  /** 時刻 t の電車。since: 警報が鳴り始めてからの秒数, cars: 各車両の中心の横位置, ring: 警報が鳴っているか, block: 道をふさいでいるか */
+  trainAt(r: Rail, t: number) {
+    const since = wrap(t / r.period + r.phase, 1) * r.period, head = -TUNNEL_D + (since - TRAIN_WARN) * TRAIN_V;
+    const x = Array.from({ length: CARS }, (_, i) => head - i * CAR_GAP), tail = head - (CARS - 1) * CAR_GAP;
+    return { since, cars: x.map((v) => v * r.dir), ring: tail < WALL_D + 6, block: head > -WALL_D - 5 && tail < WALL_D + 5 };
+  }
+
+  mirrorD(m: Rock, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 6.5; }
+
+  lavaR(l: Lava, t: number) { return l.r * (0.68 + 0.32 * Math.sin((t / l.period + l.phase) * Math.PI * 2)); }
 
   /** 次の落雷までの秒数 */
   boltIn(b: Bolt, t: number) { return (1 - wrap(t / b.period + b.phase, 1)) * b.period; }

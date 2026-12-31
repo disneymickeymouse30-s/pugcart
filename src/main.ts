@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeBag, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
+import { LAMP_OFF, LAMP_ON, makeBag, makeCar, makeLava, makeMirror, makeSignal, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
@@ -10,7 +10,7 @@ import { HOWL_RADIUS, LAPS, LIGHTS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
-import { BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
+import { CARS, MIRROR_W, TUNNEL_D, WARP, BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { THEMES } from './themes';
 import { buildWorld, canvasTex, signText, type World } from './world';
@@ -51,7 +51,7 @@ async function boot() {
     g.fillStyle = on ? '#fff3a8' : '#4a4058'; g.fillRect(0, 0, 160, 192); g.fillStyle = on ? '#ff5a3c' : '#5f5470'; g.fillRect(8, 8, 144, 176); g.lineCap = 'round'; g.translate(80, 96);
     for (let i = 0; i < 12; i++) { g.rotate(Math.PI / 6); g.strokeStyle = on ? (i % 2 ? '#ffffff' : '#ffe14d') : '#7d7290'; g.lineWidth = 9; g.beginPath(); g.moveTo(0, 22); g.lineTo(0, i % 2 ? 48 : 62); g.stroke(); }
   }) }));
-  const boardGeo = new THREE.PlaneGeometry(FLASH_W * 2, 6).rotateX(-Math.PI / 2), sheepProto = makeSheep();
+  const boardGeo = new THREE.PlaneGeometry(FLASH_W * 2, 6).rotateX(-Math.PI / 2), sheepProto = makeSheep(), carProto = [makeCar(true), makeCar(false)];
   // ほたる（道にいるものと、自分のカートのまわりを回る集めた分）
   const flies = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: '#e9ff8a' }), 64), glows = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: '#c8ff5a', transparent: true, opacity: 0.26, depthWrite: false }), 64);
   for (const m of [flies, glows]) { m.frustumCulled = false; m.count = 0; actors.add(m); }
@@ -76,10 +76,10 @@ async function boot() {
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], trains: { cars: THREE.Mesh[]; posts: ReturnType<typeof makeSignal>[] }[] = [], mirrors: ReturnType<typeof makeMirror>[] = [], lavas: ReturnType<typeof makeLava>[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...trains.flatMap((q) => [...q.cars, ...q.posts.map((p) => p.root)]), ...[...mirrors, ...lavas].map((q) => q.root), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
@@ -88,6 +88,12 @@ async function boot() {
     bolts = track.bolts.map((q) => { const m = makeBolt(BOLT_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h; actors.add(m.root); return m; });
     mochis = track.mochis.map((q) => { const m = makeMochi(MOCHI_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h + Math.PI; actors.add(m.root); return { ...m, t: 9 }; });
     sheep = track.herds.map((h) => Array.from({ length: h.n }, () => { const m = sheepProto.clone(); actors.add(m); return m; }));
+    trains = track.rails.map((r) => ({
+      cars: Array.from({ length: CARS }, (_, i) => { const m = carProto[i ? 1 : 0].clone(); actors.add(m); return m; }),
+      posts: [-1, 1].flatMap((side) => [-4.6, 4.6].map((o) => { const m = makeSignal(side * (o < 0 ? 1 : -1)), p = track.at(r.s + o, side * 12.6); m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.h + (o < 0 ? 0 : Math.PI); actors.add(m.root); return m; })),
+    }));
+    mirrors = track.mirrors.map(() => { const m = makeMirror(MIRROR_W); actors.add(m.root); return m; });
+    lavas = track.lavas.map((l) => { const m = makeLava(l.r), a = track.at(l.s - 3), z = track.at(l.s + 3); m.root.position.set(l.x, l.y, l.z); m.root.rotation.order = 'YXZ'; m.root.rotation.set(-Math.atan2(z.y - a.y, 6), track.at(l.s).h, 0); actors.add(m.root); return m; });
     boards = track.flashes.map((f) => [-1, 1].map((side) => { const m = new THREE.Mesh(boardGeo, boardMat[0]), p = track.at(f.s0 + 3, side * FLASH_D), a = track.at(f.s0), z = track.at(f.s1); m.rotation.order = 'YXZ'; m.rotation.set(-Math.atan2(z.y - a.y, 6), p.h, 0); m.position.set(p.x, p.y + 0.09, p.z); actors.add(m); return m; }));
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
@@ -143,6 +149,12 @@ async function boot() {
       if (e.type === 'puddle') burst(k.x, k.y + 0.4, k.z, ['#c9f0fa', '#7fc4dc', '#ffffff'], 16, 0.4, 5);
       if (e.type === 'ice') burst(k.x, k.y + 0.3, k.z, ['#ffffff', '#bfe9ff'], 12, 0.3, 4);
       if (e.type === 'mochi') { burst(k.x, k.y + 0.5, k.z, ['#ffffff', '#ffd3da'], 12, 0.35, 4); track.mochis.forEach((q, i) => { if (Math.hypot(q.x - k.x, q.z - k.z) < MOCHI_R + 1) mochis[i].t = 0; }); if (mine && k.mochi > 1) hud.message(`${k.mochi}連もち！`); }
+      if (e.type === 'warp') {
+        const a = track.at(k.proj.s - WARP, k.proj.d); burst(a.x, a.y + 2, a.z, ['#8ff4ff', '#ffffff', '#b48cff'], 18, 0.4, 5); burst(k.x, k.y + 1, k.z, ['#8ff4ff', '#ffffff', '#b48cff'], 22, 0.4, 6);
+        // カメラも同じだけ先へ移す（道を横切って追いかけないように）
+        if (mine) { hud.message('ワープ！'); const p = track.at(k.proj.s); camH += p.h - a.h; camPos.y += k.y - a.y; }
+      }
+      if (e.type === 'burn') { burst(k.x, k.y + 0.6, k.z, ['#ffe15a', '#ff8a1e', '#e03a12'], 26, 0.5, 6); if (mine) { hud.message('あちちち！'); shake = Math.max(shake, 0.3); } }
       if (e.type === 'sheep') { burst(k.x, k.y + 1, k.z, ['#fffaf0', '#f1e8da'], 20, 0.55, 4); if (mine) hud.message('もふっ！'); }
       if (e.type === 'flash') burst(k.x, k.y + 0.6, k.z, ['#ffe14d', '#ff5a3c', '#ffffff', '#6fd0ff'], 18, 0.35, 6);
       if (e.type === 'light') burst(k.x, k.y + 1.2, k.z, ['#e9ff8a', '#fffbe0'], 6, 0.25, 2);
@@ -164,7 +176,7 @@ async function boot() {
       }
     } else if (e.type === 'count') { if (me) { hud.message(e.n ? String(e.n) : 'ワン！'); sound.play(e); if (!e.n) sound.music(true); } }
     else { if (e.type === 'thunder') burst(e.x, e.y + 0.5, e.z, ['#ffe14d', '#ffffff', '#b59af0'], 14, 0.5, 7);
-      if (e.type === 'splat') burst(e.x, e.y, e.z, ['#6b432a', '#4e2f1c'], 14, 0.45, 4); if (me && Math.hypot(e.x - me.x, e.z - me.z) < 30) sound.play(e); }
+      if (e.type === 'splat') burst(e.x, e.y, e.z, ['#6b432a', '#4e2f1c'], 14, 0.45, 4); if (me && Math.hypot(e.x - me.x, e.z - me.z) < (e.type === 'alarm' ? 75 : 30)) sound.play(e); }
   }
 
   // ── 選択画面 ──
@@ -296,6 +308,14 @@ async function boot() {
       m.position.set(p.x, p.y + a * 0.22 - Math.max(0, Math.abs(q.d) - WALL_D) * 0.1, p.z); m.rotation.set(0, p.h - h.dir * Math.PI / 2, Math.sin(race.time * 5 + j * 1.3) * 0.06);
     }));
     track.flashes.forEach((f, i) => { const { side, left } = track.flashAt(f, race.time); boards[i].forEach((m, j) => { m.material = boardMat[(j ? 1 : -1) === side && (left > 0.4 || Math.sin(time * 45) > 0) ? 1 : 0]; }); });
+    track.rails.forEach((r, i) => {
+      const q = track.trainAt(r, race.time), p = track.at(r.s), on = Math.floor(q.since / 0.42) % 2;
+      trains[i].cars.forEach((m, j) => { const d = q.cars[j]; m.visible = Math.abs(d) < TUNNEL_D + 2; m.position.set(p.x - p.tz * d, p.y + 0.1, p.z + p.tx * d); m.rotation.y = p.h - r.dir * Math.PI / 2; });
+      for (const s of trains[i].posts) { s.lamps.forEach((l, j) => { l.material = q.ring && on === j ? LAMP_ON : LAMP_OFF; }); const want = q.ring ? 0 : 1.35, sgn = s.bar.userData.s as number; s.bar.rotation.z += (want * sgn - s.bar.rotation.z) * Math.min(1, dt * 5); }
+    });
+    track.mirrors.forEach((m, i) => { const p = track.at(m.s, track.mirrorD(m, race.time)), { root, glass } = mirrors[i]; root.position.set(p.x, p.y + 0.15 + Math.sin(time * 2 + i) * 0.12, p.z); root.rotation.y = p.h; glass.rotation.z = -time * 2.2; });
+    track.lavas.forEach((l, i) => { const q = track.lavaR(l, race.time), { pool } = lavas[i]; pool.scale.set(q, 1, q); pool.rotation.y = time * 0.25 + i; if (Math.random() < dt * 1.5 && state === 'race') { const a = Math.random() * 6.3, o = Math.random() * q; burst(l.x + Math.cos(a) * o, l.y + 0.2, l.z + Math.sin(a) * o, ['#ffb02e', '#ff5a1a'], 3, 0.3, 3); } });
+    for (const k of race.karts) if (k.burn > 0) burst(k.x - Math.sin(k.h) * 1.5, k.y + 1.1, k.z - Math.cos(k.h) * 1.5, ['#ffe15a', '#ff8a1e', '#e03a12'], 2, 0.42, 1.6);
     let fly = 0;
     const putFly = (x: number, y: number, z: number, s: number) => { if (fly > 63) return; flies.setMatrixAt(fly, flyM.makeScale(s, s, s).setPosition(x, y, z)); glows.setMatrixAt(fly++, flyM.makeScale(s * 2.5, s * 2.5, s * 2.5).setPosition(x, y, z)); };
     race.orbs.forEach((o, i) => { if (o.off <= 0) putFly(o.x + Math.sin(time * 1.7 + i) * 0.25, o.y + 1.15 + Math.sin(time * 2.3 + i * 2) * 0.25, o.z + Math.cos(time * 1.4 + i) * 0.25, 0.26 + Math.sin(time * 5 + i) * 0.04); });
@@ -306,6 +326,8 @@ async function boot() {
     for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); actors.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }
     if (howlT > 0) { howlT -= dt; const q = 1 - howlT / 0.7; howlRing.visible = howlT > 0; howlRing.scale.setScalar(1 + q * HOWL_RADIUS); (howlRing.material as THREE.MeshBasicMaterial).opacity = 1 - q; }
     world.update(time); fx.update(dt); cameraStep(dt);
+    // レース以外では、カメラのすぐ前をふさぐ犬を隠す
+    race.karts.forEach((k, i) => { models[i].root.visible = state === 'race' || i === Math.max(0, race.player) || Math.hypot(k.x - camera.position.x, k.z - camera.position.z) > 6; });
     if (state === 'race') {
       const me = race.karts[race.player]; hud.update(race, LAPS);
       sound.engine(me.speed, !me.finish, me.boost > 0); $('#flash').style.opacity = me.boost > 0 ? '1' : '0';
@@ -336,7 +358,8 @@ async function boot() {
       const px = k.x + Math.sin(a) * d, pz = k.z + Math.cos(a) * d;
       camPos.x += (px - camPos.x) * q; camPos.z += (pz - camPos.z) * q; camPos.y += (k.y + 2.1 - camPos.y) * q;
       camPos.x += Math.sin(k.h) * k.speed * dt * (1 - q); camPos.z += Math.cos(k.h) * k.speed * dt * (1 - q);
-      look.set(k.x + Math.cos(a) * s, k.y + 1.6, k.z - Math.sin(a) * s); fov = 55;
+      // 縦画面のタイトルでは、題字の上に犬が見えるよう下を向く
+      look.set(k.x + Math.cos(a) * s, k.y + (state === 'title' && camera.aspect < 0.8 ? -1.3 : 1.6), k.z - Math.sin(a) * s); fov = 55;
     }
     shake = Math.max(0, shake - dt * 1.4);
     camera.position.copy(camPos).add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
