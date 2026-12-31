@@ -1,5 +1,5 @@
 import { noControls, type Controls } from './kart';
-import { Swipe } from './swipe';
+import { Swipe, SWIPE_RANGE } from './swipe';
 
 const KEYS: Record<string, string> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'brake', KeyS: 'brake', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
@@ -9,7 +9,8 @@ const KEYS: Record<string, string> = {
 export class Input {
   touch = false;
   readonly swipe = new Swipe();
-  private down = new Set<string>(); private itemHit = false;
+  /** 押しているキーと、触れているボタン */
+  private down = new Set<string>(); private held = new Set<string>(); private itemHit = false;
 
   private draw = () => {};
 
@@ -23,30 +24,35 @@ export class Input {
     addEventListener('blur', () => this.clear());
     addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !this.touch) { this.touch = true; document.body.classList.add('touch'); } }, true);
     const zone = document.querySelector<HTMLElement>('#swipe')!, wheel = zone.querySelector<HTMLElement>('i')!, knob = wheel.querySelector<HTMLElement>('b')!;
+    const buttons = [...document.querySelectorAll<HTMLElement>('#touch button')];
     this.draw = () => {
-      zone.classList.toggle('on', this.swipe.id !== null);
-      knob.style.transform = `translateX(${this.swipe.x - this.swipe.origin}px)`; wheel.style.left = `${this.swipe.origin}px`;
+      const s = this.swipe, half = 92;
+      zone.classList.toggle('on', s.id !== null); if (Math.abs(s.steer) > 0.5) zone.classList.add('used');
+      knob.style.transform = `translateX(${s.ratio * SWIPE_RANGE}px)`;
+      wheel.style.left = `${Math.max(half, Math.min(innerWidth - half, s.origin))}px`; wheel.style.top = `${s.y}px`;
+      for (const b of buttons) b.classList.toggle('on', this.held.has(b.dataset.k!));
     };
-    zone.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); if (!this.active() || !this.swipe.start(e.pointerId, e.clientX)) return;
-      try { zone.setPointerCapture(e.pointerId); } catch { /* 合成イベント */ }
-      wheel.style.top = `${e.clientY}px`; this.draw();
-    });
-    zone.addEventListener('pointermove', (e) => { if (e.pointerId !== this.swipe.id) return; this.swipe.move(e.pointerId, e.clientX); if (Math.abs(this.swipe.steer) > 0.5) zone.classList.add('used'); this.draw(); });
-    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) zone.addEventListener(t, (e) => { this.swipe.end(e.pointerId); this.draw(); });
-    zone.addEventListener('contextmenu', (e) => e.preventDefault());
-    document.querySelectorAll<HTMLElement>('#touch button').forEach((b) => {
-      const k = b.dataset.k!;
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* 合成イベント */ } b.classList.add('on'); if (k === 'item') this.itemHit = true; this.down.add(k); });
-      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { b.classList.remove('on'); this.down.delete(k); });
-      b.addEventListener('contextmenu', (e) => e.preventDefault());
-    });
+    // 指ごとの「押した・離した」を数えず、毎回いま触れている指の一覧から作り直す。
+    // 画面の端や通知などで「離した」が届かなくても、次に触れたときに必ず正しい状態へ戻る
+    const sync = (e: TouchEvent) => {
+      const at = (t: Touch) => t.target as Element, mine = (t: Touch) => zone.contains(at(t)) || buttons.some((b) => b.contains(at(t)));
+      if (e.cancelable && [...e.changedTouches].some(mine)) e.preventDefault();
+      if (!this.active()) return;
+      const all = [...e.touches].filter(mine);
+      this.swipe.sync(all.filter((t) => zone.contains(at(t))).map((t) => ({ id: t.identifier, x: t.clientX, y: t.clientY })), innerWidth);
+      const key = (t: Touch) => at(t).closest<HTMLElement>('#touch button')?.dataset.k;
+      this.held = new Set(all.flatMap((t) => key(t) ?? []));
+      if (e.type === 'touchstart' && [...e.changedTouches].some((t) => key(t) === 'item')) this.itemHit = true;
+      this.draw();
+    };
+    for (const t of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) document.addEventListener(t, sync, { passive: false });
+    for (const el of [zone, ...buttons]) el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
-  clear() { this.down.clear(); this.itemHit = false; this.swipe.reset(); this.draw(); document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); }
+  clear() { this.down.clear(); this.held.clear(); this.itemHit = false; this.swipe.reset(); this.draw(); }
 
   /** started: タッチ操作ではスタート後に自動でアクセルを踏む */
   read(started: boolean): Controls {
-    const c = noControls(), d = (k: string) => (this.down.has(k) ? 1 : 0);
+    const c = noControls(), d = (k: string) => (this.down.has(k) || this.held.has(k) ? 1 : 0);
     c.brake = d('brake'); c.throttle = d('up') || (this.touch && started && !c.brake ? 1 : 0);
     c.steer = d('right') - d('left') || this.swipe.steer; c.drift = !!d('drift'); c.item = this.itemHit; this.itemHit = false;
     return c;
