@@ -5,6 +5,8 @@ import type { Racer } from './racers';
 export interface KartModel {
   root: THREE.Group; tilt: THREE.Group; head: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[];
   shield: THREE.Mesh; flame: THREE.Mesh; nori: THREE.Mesh;
+  /** ふろしきグライダー。scale で開き具合を変える */
+  glider: THREE.Group;
 }
 
 const DARK = '#17110f';
@@ -279,7 +281,23 @@ export function makeKart(r: Racer): KartModel {
   const fb = new Builder();
   for (const x of [-1, 1]) fb.cone('#ffb43a', [x * 0.38, 0.72, -1.95], [0.15, 0.85, 0.15], [-Math.PI / 2, 0, 0]).cone('#fff3b8', [x * 0.38, 0.72, -1.8], [0.085, 0.55, 0.085], [-Math.PI / 2, 0, 0]);
   const flame = fb.mesh(glow, false); flame.visible = false; tilt.add(flame);
-  return { root, tilt, head, wheels, front, shield, flame, nori };
+  return { root, tilt, head, wheels, front, shield, flame, nori, glider: makeGlider(r, tilt) };
+}
+
+/** 四隅を結んだふろしきの翼。スカーフのある犬はスカーフの色 */
+function makeGlider(r: Racer, tilt: THREE.Group): THREE.Group {
+  const g = new THREE.Group(), main = r.look.scarf ?? r.color, geo = new THREE.PlaneGeometry(5.6, 2.7, 14, 6).rotateX(-Math.PI / 2), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) / 2.8, z = p.getZ(i) / 1.35; p.setXYZ(i, p.getX(i) * (1 - 0.12 * z * z), 0.95 * (1 - x * x) + 0.22 * (1 - z * z), p.getZ(i) * (1 - 0.32 * x * x) - 0.55 * x * x); } geo.computeVertexNormals();
+  const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, map: canvasMap((c) => { c.fillStyle = main; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#fffaf0'; c.lineWidth = 12; c.strokeRect(10, 10, 236, 236); c.fillStyle = '#fffaf0'; for (const [x, y, s] of [[128, 128, 1], [52, 76, 0.55], [204, 76, 0.55], [52, 190, 0.55], [204, 190, 0.55]]) { const o = (a: number, b: number, u: number, v: number) => { c.beginPath(); c.ellipse(x + a * s * 0.55, y - b * s, u * s * 0.55, v * s, 0, 0, 7); c.fill(); }; o(0, -10, 27, 22); for (const [a, b] of [[-34, 18], [-13, 36], [13, 36], [34, 18]]) o(a, b, 11, 13); } }) })); cloth.castShadow = true;
+  const b = new Builder(true); for (const x of [-1, 1]) { for (const z of [-1.3, 0.35]) { const a = new THREE.Vector3(x * 2.55, 0.12, z), q = new THREE.Vector3(x * 0.72, -2.35, z * 0.55), d = a.clone().sub(q), m = new THREE.CylinderGeometry(0.03, 0.03, d.length(), 5).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); b.add(m, '#fff3dc', { p: [(a.x + q.x) / 2, (a.y + q.y) / 2, (a.z + q.z) / 2] }); } b.ball(main, [x * 2.85, 0.06, -0.55], [0.24, 0.2, 0.24]).cone(main, [x * 3.12, 0.12, -0.85], [0.14, 0.55, 0.1], [-0.9, 0, -x * 1.1]).cone(main, [x * 3.08, 0.12, -0.25], [0.14, 0.5, 0.1], [0.9, 0, -x * 1.1]); }
+  g.add(cloth, b.mesh(matte)); g.position.set(0, 3.1, -0.1); g.visible = false; tilt.add(g); return g;
+}
+
+/** 荷物を運ぶドローン。羽根は rotors を回す */
+export function makeDrone(): { root: THREE.Group; rotors: THREE.Mesh[] } {
+  const root = new THREE.Group(), b = new Builder(); b.ball('#fff3dc', [0, 0.35, 0], [1.25, 0.7, 1.25]).box('#d8a05c', [0, -0.95, 0], [1.6, 1.3, 1.6]).box('#e4452f', [0, -0.95, 0], [1.66, 1.34, 0.3]); bone(b, '#fffaf0', [0, -0.95, 0.86], 0.9, 0.12);
+  for (const z of [-1, 1]) for (const x of [-1, 1]) b.ball('#1a1830', [x * 0.45, 0.4, z * 1.12], [0.2, 0.24, 0.12]).cyl('#5a5490', [x * 1.2, 0.5, z * 1.2], [0.12, 2, 0.12], [Math.PI / 2, x * z * 0.785, 0]).ball('#ff4a5a', [x * 1.9, 0.55, z * 1.9], 0.24);
+  root.add(b.mesh(shiny)); const mat = new THREE.MeshBasicMaterial({ color: '#c8f4ff', transparent: true, opacity: 0.6, side: THREE.DoubleSide }), rotors = [-1, 1].flatMap((x) => [-1, 1].map((z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(2, 0.05, 0.28), mat); m.position.set(x * 1.9, 0.9, z * 1.9); root.add(m); return m; })); return { root, rotors };
 }
 
 export function makeBag(): THREE.Mesh {

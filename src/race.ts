@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { CAR_GAP, BOLT_R, BOLT_WARN, MIRROR_W, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { CAR_GAP, BOLT_R, BOLT_WARN, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -10,7 +10,7 @@ export const LIGHTS = 5;
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn'; kart: Kart }
+  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring'; kart: Kart }
   | { type: 'bounce' | 'splat' | 'thunder' | 'alarm'; x: number; y: number; z: number };
 
 export interface Shot {
@@ -76,7 +76,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas();
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky();
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -179,6 +179,26 @@ export class Race {
         if (Math.abs(off) > 2.9 || k.y - k.proj.y > 4 || !q.cars.some((d) => Math.abs(d - k.proj.d) < CAR_GAP / 2 + 0.9)) continue;
         const shielded = k.shield > 0;
         if (k.hit(1.15)) { const s = off > 0 ? 1 : -1; k.speed = 0; k.kx = k.proj.tx * s * 16; k.kz = k.proj.tz * s * 16; this.emit({ type: 'hit', kart: k }); }
+        else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
+  /** 空の輪とドローン */
+  private hitSky() {
+    const T = this.track;
+    for (const k of this.karts) {
+      if (!k.glide) continue;
+      for (const r of T.rings) {
+        const off = T.wrapS(k.proj.s - r.s + 20) - 20;
+        if (Math.abs(off) > 1.2 || k.fluff > 0 || Math.hypot(k.proj.d - r.d, k.y + 1 - r.y) > RING_R + 0.5) continue;
+        k.boost = Math.max(k.boost, 1.1); k.vy = Math.max(k.vy, k.diving ? k.vy : 5.5); k.fluff = 0.3; this.emit({ type: 'ring', kart: k });
+      }
+      for (const q of T.drones) {
+        const off = T.wrapS(k.proj.s - q.s + 20) - 20;
+        if (Math.abs(off) > 1.8 || Math.abs(k.y + 1 - k.proj.y - q.h) > 2.4 || Math.abs(k.proj.d - T.droneD(q, this.time)) > DRONE_R) continue;
+        const shielded = k.shield > 0;
+        if (k.hit(1.15)) { k.speed *= 0.6; this.emit({ type: 'hit', kart: k }); }
         else if (shielded) this.emit({ type: 'blocked', kart: k });
       }
     }
@@ -369,6 +389,17 @@ export class Race {
     for (const l of T.lavas) {
       const ahead = T.wrapS(l.s - k.proj.s), r = T.lavaR(l, this.time + ahead / Math.max(10, k.speed)) + 1;
       if (ahead < 42 && Math.abs(lane - l.d) < r) lane = l.d > 0 || (!l.d && lane < 0) ? l.d - r - 0.8 : l.d + r + 0.8;
+    }
+    // 滑空中：輪や上昇気流をねらい、ドローンをよける（見落とす犬もいる）
+    if (k.glide) {
+      const near = [...T.rings.map((r) => ({ s: r.s, d: r.d })), ...T.thermals.map((z) => ({ s: z.s1 - 8, d: (z.d0 + z.d1) / 2 }))]
+        .map((q) => ({ ...q, ahead: T.wrapS(q.s - k.proj.s) })).filter((q) => q.ahead < 65).sort((a, z) => a.ahead - z.ahead)[0];
+      if (near && (k.index + Math.floor(near.s)) % 4) lane = near.d;
+      for (const [i, q] of T.drones.entries()) {
+        const ahead = T.wrapS(q.s - k.proj.s);
+        if (ahead > 45 || (k.index + i) % 5 === 0) continue;
+        const d = T.droneD(q, this.time + ahead / Math.max(10, k.speed)); if (Math.abs(d - lane) < 4) lane = d > 0 ? d - 5 : d + 5;
+      }
     }
     // からくり門：着くころに開いている側へ
     for (const g of T.gates) {

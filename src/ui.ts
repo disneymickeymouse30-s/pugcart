@@ -62,7 +62,7 @@ export class Hud {
   constructor(private faces: HTMLImageElement[]) {}
   setTrack(track: Track) { this.track = track; }
 
-  message(t: string) { const m = $('#msg'); m.textContent = t; m.classList.remove('show'); void m.offsetWidth; m.classList.add('show'); }
+  message(t: string) { const m = $('#msg'); m.textContent = t; m.style.setProperty('--n', String(t.length)); m.classList.remove('show'); void m.offsetWidth; m.classList.add('show'); }
   reset() { this.shown = ''; this.pos = 0; $('#msg').classList.remove('show'); }
 
   update(race: Race, laps: number) {

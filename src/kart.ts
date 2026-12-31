@@ -8,12 +8,14 @@ export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
 
 /** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
 export const NORI_TIME = 5;
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi' | 'glide' | 'updraft' | 'swoop';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
 const TIER_BOOST = [0.65, 1.15, 1.8];
 const GRAVITY = 25;
+/** 滑空：飛び立つ勢い、ゆっくり下りる速さ、急降下の速さ、上がれる高さの限り */
+const GLIDE_VY = 13, SINK = 2.4, DIVE = 15, CEILING = 21;
 
 export class Kart {
   x = 0; y = 0; z = 0; vy = 0; h = 0; speed = 0;
@@ -31,6 +33,8 @@ export class Kart {
   mochi = 0; fluff = 0;
   /** しっぽに火がついている残り秒数 */
   burn = 0;
+  /** グライダーで飛んでいるか、急降下しているか、上昇気流の中か */
+  glide = false; diving = false; lifted = false;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -54,7 +58,7 @@ export class Kart {
   hit(time: number): boolean {
     if (this.immune > 0 || this.spin > 0) return false;
     if (this.shield > 0) { this.shield = 0; this.immune = 1; return false; }
-    this.spin = time; this.drift = 0; this.charge = 0; this.boost = 0; this.immune = time + 1.6;
+    this.spin = time; this.drift = 0; this.charge = 0; this.boost = 0; this.immune = time + 1.6; this.glide = this.diving = false;
     return true;
   }
 
@@ -69,6 +73,7 @@ export class Kart {
     if (this.nori > 0) max *= 1.13;
     // しっぽに火：速いが、右へ左へふらつく
     if (this.burn > 0) { max *= 1.2; this.speed += Math.max(0, max - this.speed) * 2.5 * dt; this.h += Math.sin(this.burn * 9) * 1.9 * dt; }
+    if (this.glide) max *= 1.1;
     if (this.boost > 0) max *= 1.34;
     else if (this.offroad && this.grounded) max *= 0.55;
     if (this.wet && this.boost <= 0) max *= 0.7;
@@ -85,9 +90,11 @@ export class Kart {
     const pressed = c.drift && !this.prevDrift;
     this.prevDrift = c.drift;
     if (pressed && !spinning) {
-      if (this.grounded) { this.vy = 3.6 * g + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
+      if (this.glide) this.diving = true;
+      else if (this.grounded) { this.vy = 3.6 * g + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
       else if (this.launched && !this.tricked) { this.tricked = true; emit('trick'); }
     }
+    if (!c.drift) this.diving = false;
     if (c.drift && !this.drift && this.grounded && Math.abs(c.steer) > 0.25 && this.speed > 13 && !spinning) {
       this.drift = Math.sign(c.steer); this.charge = 0;
     }
@@ -103,7 +110,7 @@ export class Kart {
     const grip = (1.08 + r.handling * 0.07) * (this.wet ? 0.72 : this.icy ? (this.drift ? 0.9 : 0.62) : 1);
     const turn = this.drift ? this.drift * 0.7 + this.steer * 0.6 : this.steer;
     const sf = Math.max(-1, Math.min(1, this.speed / 9));
-    this.h -= turn * grip * sf * (this.grounded ? 1 : g < 1 ? 0.8 : 0.5) * dt;
+    this.h -= turn * grip * sf * (this.grounded ? 1 : this.glide || g < 1 ? 0.8 : 0.5) * dt;
     this.slip += (this.drift * 0.2 - this.slip) * Math.min(1, dt * 6);
 
     // 移動
@@ -111,7 +118,7 @@ export class Kart {
     this.x += (Math.sin(mh) * this.speed + this.kx) * dt;
     this.z += (Math.cos(mh) * this.speed + this.kz) * dt;
     // 横風。宙に浮いていると強く流される
-    const gust = this.wind * (this.grounded ? 1 : 1.7) * dt;
+    const gust = this.wind * (this.grounded ? 1 : this.glide ? 1.2 : 1.7) * dt;
     this.x -= this.proj.tz * gust; this.z += this.proj.tx * gust;
     if (this.belt) { this.x += this.proj.tx * this.belt * dt; this.z += this.proj.tz * this.belt * dt; }
     let whirl = false;
@@ -136,7 +143,7 @@ export class Kart {
       this.x -= nx * over; this.z -= nz * over;
       const into = (Math.sin(mh) * nx + Math.cos(mh) * nz) * Math.sign(this.speed || 1);
       if (into > 0) {
-        if (this.wallCool <= 0) {
+        if (this.wallCool <= 0 && !this.glide) {
           this.speed *= 1 - Math.min(0.65, into * 0.8);
           this.kx = -nx * (3 + into * 9); this.kz = -nz * (3 + into * 9);
           this.wallCool = 0.35;
@@ -157,6 +164,12 @@ export class Kart {
 
     // 上下動
     const ground = p.y + track.rampHeight(p.s, p.d);
+    // 滑空台の先端を越えたら、グライダーを広げる
+    if (!this.glide && ds > 0 && this.y - p.y > 1.5 && track.glides.some((q) => track.wrapS(p.s - q.s) < ds)) {
+      if (this.tier > 0) this.boost = Math.max(this.boost, TIER_BOOST[this.tier - 1]);
+      this.glide = this.launched = true; this.grounded = this.diving = this.tricked = false; this.drift = 0; this.charge = 0;
+      this.vy = GLIDE_VY; emit('glide');
+    }
     if (this.grounded) {
       if (ground < this.y - 0.45) {
         this.grounded = false; this.launched = true; this.tricked = false;
@@ -164,14 +177,17 @@ export class Kart {
       } else { this.slope = (ground - this.y) / Math.max(dt, 1e-3); this.y = ground; }
     }
     if (!this.grounded) {
-      this.vy -= GRAVITY * g * dt; this.y += this.vy * dt;
+      if (this.glide) this.soar(dt, track, p, emit); else this.vy -= GRAVITY * g * dt;
+      this.y += this.vy * dt;
       if (this.y <= ground && this.vy <= 0) {
         this.y = ground; this.vy = 0; this.grounded = true; this.slope = 0;
         if (this.launched) {
+          // 急降下で着地すると、その勢いで加速する
+          if (this.glide && this.diving) { this.boost = Math.max(this.boost, 0.95); emit('swoop'); }
           if (this.tricked) this.boost = Math.max(this.boost, 0.85);
           emit('land');
         }
-        this.launched = false; this.tricked = false;
+        this.launched = this.tricked = this.glide = this.diving = this.lifted = false;
       }
     }
 
@@ -203,6 +219,19 @@ export class Kart {
     if (this.grounded && !spinning && this.boost < 0.6 && track.pads.some((z) => track.inZone(z, p.s, p.d))) {
       this.boost = 1.1; emit('pad');
     }
+  }
+
+  /** 滑空中の上下の動き */
+  private soar(dt: number, track: Track, p: Projection, emit: (e: KartEvent) => void) {
+    const zone = track.glides.some((q) => track.wrapS(p.s - q.s) < q.end - q.s), high = this.y - p.y;
+    const want = this.diving ? -DIVE : zone ? -SINK : -8;
+    if (this.vy > want) this.vy = Math.max(want, this.vy - (this.diving ? 46 : GRAVITY * 0.8) * dt);
+    else this.vy += (want - this.vy) * Math.min(1, dt * 4);
+    const up = !this.diving && track.thermals.some((q) => track.inZone(q, p.s, p.d));
+    if (up) this.vy += (9 - this.vy) * Math.min(1, dt * 9);
+    if (up && !this.lifted) emit('updraft');
+    this.lifted = up;
+    if (high > CEILING) this.vy = Math.min(this.vy, 0);
   }
 }
 

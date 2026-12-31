@@ -33,6 +33,13 @@ export const TUNNEL_D = 32;
 export const MIRROR_W = 2.1;
 export const WARP = 38;
 
+/** 滑空台の長さと高さ、輪の半径、上昇気流の幅の半分、ドローンの当たる半径 */
+export const GLIDE_RAMP = 15;
+export const GLIDE_H = 4.2;
+export const RING_R = 3.3;
+export const THERMAL_W = 3.6;
+export const DRONE_R = 2;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -47,6 +54,8 @@ export interface Herd { s: number; n: number; period: number; phase: number; dir
 export interface Flash { s0: number; s1: number; period: number; phase: number }
 export interface Rail { s: number; period: number; phase: number; dir: number }
 export interface Lava extends Spot { r: number; period: number; phase: number }
+export interface Glide { s: number; end: number }
+export interface Drone { s: number; h: number; period: number; phase: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -86,6 +95,12 @@ export class Track {
   readonly mirrors: Rock[];
   /** 溶岩だまり */
   readonly lavas: Lava[];
+  /** 滑空台の先端と、グライダーで飛べる終わりの位置（s は一周を超えない） */
+  readonly glides: Glide[];
+  /** 空の輪。y は中心の高さ */
+  readonly rings: Spot[];
+  readonly thermals: Zone[];
+  readonly drones: Drone[];
   /** 左右交互に光る加速板 */
   readonly flashes: Flash[];
   readonly bagRows: { s: number; ds: number[] }[];
@@ -105,6 +120,10 @@ export class Track {
     const zone = ([f, len, d0, d1]: [number, number, number, number]): Zone => ({ s0: L * f, s1: L * f + len, d0, d1 });
     this.pads = course.pads.map(([f, d]) => zone([f, 7, d - 2.5, d + 2.5]));
     this.ramps = course.ramps.map(([f, len, d0, d1, h]) => ({ ...zone([f, len, d0, d1]), h }));
+    this.glides = (course.glides ?? []).map(([f, len]) => ({ s: L * f, end: L * f + len }));
+    for (const g of this.glides) this.ramps.push({ s0: g.s - GLIDE_RAMP, s1: g.s, d0: -WALL_D - 0.5, d1: WALL_D + 0.5, h: GLIDE_H });
+    this.thermals = (course.thermals ?? []).map(([f, len, d]) => zone([f, len, d - THERMAL_W, d + THERMAL_W]));
+    this.drones = (course.drones ?? []).map(([f, h, period, phase]) => ({ s: L * f, h, period, phase }));
     this.puddles = (course.puddles ?? []).map(([f, d]) => zone([f, 6.5, d - 2.4, d + 2.4]));
     this.vents = (course.vents ?? []).map(([f, d]) => zone([f, 4, d - 2, d + 2]));
     this.winds = (course.winds ?? []).map(([f, len, force]) => ({ ...zone([f, len, -WALL_D - 1, WALL_D + 1]), force }));
@@ -115,6 +134,7 @@ export class Track {
     this.gravity = course.gravity ?? 1;
     const spot = (s: number, d: number): Spot => { const p = this.at(s, d); return { s: wrap(s, L), d, x: p.x, y: p.y, z: p.z }; };
     this.orbs = (course.orbs ?? []).flatMap(([f, d, n, step]) => Array.from({ length: n }, (_, i) => spot(L * f + i * 4.5, d + i * step)));
+    this.rings = (course.rings ?? []).map(([f, d, h]) => { const q = spot(L * f, d); return { ...q, y: q.y + h }; });
     this.whirls = (course.whirls ?? []).map(([f, d, r]) => ({ ...spot(L * f, d), r }));
     this.bolts = (course.bolts ?? []).map(([f, d, period, phase]) => ({ ...spot(L * f, d), period, phase }));
     this.mochis = (course.mochis ?? []).flatMap(([f, d, n]) => Array.from({ length: n }, (_, i) => spot(L * f + i * MOCHI_GAP, d)));
@@ -179,6 +199,8 @@ export class Track {
     const x = Array.from({ length: CARS }, (_, i) => head - i * CAR_GAP), tail = head - (CARS - 1) * CAR_GAP;
     return { since, cars: x.map((v) => v * r.dir), ring: tail < WALL_D + 6, block: head > -WALL_D - 5 && tail < WALL_D + 5 };
   }
+
+  droneD(m: Drone, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 8.5; }
 
   mirrorD(m: Rock, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 6.5; }
 
