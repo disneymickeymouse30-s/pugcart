@@ -2,11 +2,14 @@
   --display: "Dela Gothic One", "Hiragino Kaku Gothic StdN", "Yu Gothic", sans-serif; }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #e59a78; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+html { background: #5a2f78; }
 body { font: 500 16px/1.5 "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif; color: var(--ink);
   user-select: none; -webkit-user-select: none; touch-action: none; }
 #view, #ui, #flash { position: fixed; inset: 0; width: 100%; height: 100%; }
 #view { display: block; }
+/* ホーム画面から開いたとき：100% だと iOS が時計の帯の分だけ短く数え、下に隙間ができる */
+@media (display-mode: standalone), (display-mode: fullscreen) { html, body, #view, #ui, #flash { height: 100vh; } #view, #ui, #flash { bottom: auto; } }
 #flash { pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, #fff3dcaa 100%); transition: opacity .25s; }
 h1, h2, p, ol, dl, dd { margin: 0; padding: 0; }
 h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.1; }

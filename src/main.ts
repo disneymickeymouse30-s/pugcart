@@ -12,6 +12,7 @@ import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
 import { BOLT_R, BOLT_WARN, DOOR_H, DOOR_W, ROCK_R, Track } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
+import { THEMES } from './themes';
 import { buildWorld, signText, type World } from './world';
 
 type State = 'title' | 'select' | 'course' | 'table' | 'podium' | 'race' | 'result';
@@ -85,12 +86,18 @@ async function boot() {
 
   const setCourse = (i: number) => {
     course = i; track = tracks[i]; world = worlds[i] ??= buildWorld(track); world.scene.add(actors);
-    hud.setTrack(track); sound.setSong(i); newRace(-1); flyS = track.length * 0.02;
+    hud.setTrack(track); sound.setSong(i); newRace(-1); flyS = track.length * 0.02; tint();
   };
   const bestKey = (i: number) => (i === 0 ? 'best' : `best.${COURSES[i].id}`);
 
+  /** iOS が時計の帯をゲームに使わせてくれないときも、帯が目立たないよう空の色を敷く */
+  const tint = () => {
+    const sky = THEMES[COURSES[course].id].sky[2], c = state === 'select' ? '#f6b26b' : state === 'podium' ? '#4a2748' : sky;
+    document.documentElement.style.background = c; document.querySelector('meta[name=theme-color]')?.setAttribute('content', c); store.set('sky', sky);
+  };
+
   const show = (s: State) => {
-    state = s; paused = false; $('#menu').hidden = true;
+    state = s; paused = false; $('#menu').hidden = true; tint();
     for (const id of ['title', 'select', 'course', 'result']) $('#' + id).hidden = id !== s;
     $('#table').hidden = s !== 'table' && s !== 'podium'; $('#retry').hidden = !!gp;
     $('#quit').textContent = gp ? 'グランプリをやめる' : '犬をえらび直す';
@@ -247,12 +254,13 @@ async function boot() {
     }
   }
 
+  let vw = innerWidth, vh = innerHeight;
   const resize = () => {
-    const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, 2) * quality; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; fx.setHeight(h * pr * 0.85);
+    const w = vw = renderer.domElement.clientWidth || innerWidth, h = vh = renderer.domElement.clientHeight || innerHeight, pr = Math.min(devicePixelRatio, 2) * quality; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; fx.setHeight(h * pr * 0.85);
   };
   // 重い端末では解像度を自動で下げる
   let quality = 1, slowT = 0;
-  addEventListener('resize', () => { resize(); if (world) render(); }); resize();
+  new ResizeObserver(() => { resize(); if (world) render(); }).observe(renderer.domElement); resize();
 
   function step(dt: number) {
     time += dt;
@@ -319,12 +327,12 @@ async function boot() {
 
   const stageCam = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
   function render() {
-    if (state === 'podium') { podium.render(renderer, innerWidth, innerHeight, renderer.domElement.height); return; }
+    if (state === 'podium') { podium.render(renderer, vw, vh, renderer.domElement.height); return; }
     if (state !== 'select') { renderer.render(world.scene, camera); return; }
     const m = stageModels[pick]; m.root.rotation.y = 0.5 + Math.sin(time * 0.7) * 0.75; m.head.rotation.z = Math.sin(time * 2.2) * 0.12; m.head.rotation.x = Math.sin(time * 1.3) * 0.06;
-    stageCam.aspect = innerWidth / innerHeight; const port = stageCam.aspect < 0.8;
+    stageCam.aspect = vw / vh; const port = stageCam.aspect < 0.8;
     stageCam.position.set(0, 2.4, port ? 17 : 10.5); stageCam.lookAt(0, 1.4, 0);
-    const w = innerWidth, h = innerHeight; stageCam.setViewOffset(w, h, port ? -w * 0.17 : -w * 0.13, h * (port ? 0.135 : 0.17), w, h); stageCam.updateProjectionMatrix(); renderer.render(stage, stageCam);
+    const w = vw, h = vh; stageCam.setViewOffset(w, h, port ? -w * 0.17 : -w * 0.13, h * (port ? 0.135 : 0.17), w, h); stageCam.updateProjectionMatrix(); renderer.render(stage, stageCam);
   }
 
   setCourse(course); show('title');

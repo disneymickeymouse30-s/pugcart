@@ -8,12 +8,14 @@
 <meta name="theme-color" content="#5a2f78">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PUG CART">
 <link rel="icon" type="image/png" sizes="48x48" href="./favicon.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap">
+<script>/* 最初の1コマから、時計の帯を前回のコースの空の色にする */ try { document.documentElement.style.background = localStorage.getItem('pugcart.sky') || '' } catch {}</script>
 </head>
 <body>
 <canvas id="view" aria-label="レース画面"></canvas>
