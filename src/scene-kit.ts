@@ -10,6 +10,8 @@ export function kit({ track, b, lit, rnd, L, cx, cz, groundY, scene, onUpdate }:
     for (const o of [b, lit]) o.origin(p.x, g.y - 0.1, p.z, h);
     return { ...p, y: g.y, h };
   };
+  /** along と同じ場所に、正面（-z）を道へ向けて置く */
+  const facing = (f: number, side: number, off: number) => { const q = along(f, side, off), h = q.h + Math.PI; for (const o of [b, lit]) o.origin(q.x, q.y - 0.1, q.z, h); return { ...q, h }; };
   /** 道から min〜max m 離れた場所にばらまく。put が false を返したら数えない */
   const scatter = (n: number, min: number, max: number, put: (x: number, y: number, z: number, i: number) => boolean | void, size = 460) => {
     for (let i = 0, tries = 0; i < n && tries < n * 25; tries++) {
@@ -41,6 +43,6 @@ export function kit({ track, b, lit, rnd, L, cx, cz, groundY, scene, onUpdate }:
     });
     const m = new THREE.Points(g, mat); m.frustumCulled = false; scene.add(m); onUpdate((t) => { mat.uniforms.t.value = t; });
   };
-  return { along, scatter, steam, fall };
+  return { along, facing, scatter, steam, fall };
 }
 const PUFF = new THREE.SphereGeometry(1, 12, 9);

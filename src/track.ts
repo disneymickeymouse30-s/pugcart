@@ -16,6 +16,13 @@ export const DOOR_H = 3.8;
 export const BOLT_R = 2.9;
 export const BOLT_WARN = 1.25;
 
+/** おもちの半径と間隔 */
+export const MOCHI_R = 2.8;
+export const MOCHI_GAP = 20;
+/** 光る板の中心の横位置と、幅の半分 */
+export const FLASH_D = 3.9;
+export const FLASH_W = 2.5;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -26,6 +33,8 @@ export interface Belt extends Zone { speed: number }
 export interface Spot { s: number; d: number; x: number; y: number; z: number }
 export interface Whirl extends Spot { r: number }
 export interface Bolt extends Spot { period: number; phase: number }
+export interface Herd { s: number; n: number; period: number; phase: number; dir: number }
+export interface Flash { s0: number; s1: number; period: number; phase: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -57,6 +66,12 @@ export class Track {
   /** うず潮：中心へ吸い寄せる。跳んでいれば平気 */
   readonly whirls: Whirl[];
   readonly bolts: Bolt[];
+  /** おもち：踏むと跳ねる */
+  readonly mochis: Spot[];
+  /** 道を横切る羊の群れ */
+  readonly herds: Herd[];
+  /** 左右交互に光る加速板 */
+  readonly flashes: Flash[];
   readonly bagRows: { s: number; ds: number[] }[];
 
   constructor(readonly course: Course = FALLBACK) {
@@ -86,6 +101,9 @@ export class Track {
     this.orbs = (course.orbs ?? []).flatMap(([f, d, n, step]) => Array.from({ length: n }, (_, i) => spot(L * f + i * 4.5, d + i * step)));
     this.whirls = (course.whirls ?? []).map(([f, d, r]) => ({ ...spot(L * f, d), r }));
     this.bolts = (course.bolts ?? []).map(([f, d, period, phase]) => ({ ...spot(L * f, d), period, phase }));
+    this.mochis = (course.mochis ?? []).flatMap(([f, d, n]) => Array.from({ length: n }, (_, i) => spot(L * f + i * MOCHI_GAP, d)));
+    this.herds = (course.sheep ?? []).map(([f, n, period, phase, dir]) => ({ s: L * f, n, period, phase, dir }));
+    this.flashes = (course.flashes ?? []).map(([f, period, phase]) => ({ s0: L * f, s1: L * f + 6, period, phase }));
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -129,6 +147,12 @@ export class Track {
 
   /** 時刻 t に扉の中心がある横位置。左右の端でしばらく止まり、すばやく入れ替わる */
   doorD(g: Rock, t: number) { return Math.max(-1, Math.min(1, Math.sin((t / g.period + g.phase) * Math.PI * 2) * 4)) * DOOR_W / 2; }
+
+  /** 時刻 t に群れの i 頭目がいる位置。片側の柵の外から反対側の柵の外まで歩く */
+  sheepAt(h: Herd, i: number, t: number) { return { s: h.s + (i % 2 ? 1.3 : -1.3), d: h.dir * (wrap(t / h.period + h.phase - i * 0.062, 1) * 38 - 19) }; }
+
+  /** 時刻 t に光っている側（-1: 左, 1: 右）と、入れ替わるまでの秒数 */
+  flashAt(f: Flash, t: number) { const q = wrap(t / f.period + f.phase, 1) * 2; return { side: q < 1 ? -1 : 1, left: (1 - q % 1) * f.period / 2 }; }
 
   /** 次の落雷までの秒数 */
   boltIn(b: Bolt, t: number) { return (1 - wrap(t / b.period + b.phase, 1)) * b.period; }

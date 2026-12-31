@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { BOLT_R, BOLT_WARN, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -10,7 +10,7 @@ export const LIGHTS = 5;
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'light' | 'shine'; kart: Kart }
+  | { type: 'light' | 'shine' | 'sheep' | 'flash'; kart: Kart }
   | { type: 'bounce' | 'splat' | 'thunder'; x: number; y: number; z: number };
 
 export interface Shot {
@@ -76,7 +76,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt);
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes();
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -164,6 +164,32 @@ export class Race {
         const shielded = k.shield > 0;
         if (k.hit(1.15)) this.emit({ type: 'hit', kart: k });
         else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
+  /** 羊はふわふわ。回転はしないが、大きく減速して押し返される */
+  private hitSheep() {
+    const T = this.track;
+    for (const h of T.herds) for (const k of this.karts) {
+      if (k.fluff > 0 || Math.abs(T.wrapS(k.proj.s - h.s + 20) - 20) > 5) continue;
+      for (let i = 0; i < h.n; i++) {
+        const q = T.sheepAt(h, i, this.time), p = T.at(q.s, q.d);
+        if (Math.hypot(k.x - p.x, k.z - p.z) > 2.1 || k.y - p.y > 1.7) continue;
+        k.fluff = 1.6;
+        if (k.shield > 0) { k.shield = 0; this.emit({ type: 'blocked', kart: k }); break; }
+        const side = k.proj.d > q.d ? 1 : -1; k.speed *= 0.4; k.boost = 0; k.drift = 0; k.charge = 0; k.kx -= k.proj.tz * side * 7; k.kz += k.proj.tx * side * 7;
+        this.emit({ type: 'sheep', kart: k }); break;
+      }
+    }
+  }
+
+  private hitFlashes() {
+    for (const f of this.track.flashes) {
+      const { side } = this.track.flashAt(f, this.time);
+      for (const k of this.karts) {
+        if (!k.grounded || k.spin > 0 || k.boost > 0.6 || k.proj.s < f.s0 || k.proj.s > f.s1 || Math.abs(k.proj.d - side * FLASH_D) > FLASH_W) continue;
+        k.boost = 1.2; this.emit({ type: 'flash', kart: k });
       }
     }
   }
@@ -275,6 +301,21 @@ export class Race {
       if (ahead > 45 || Math.abs(lane - q.d) > BOLT_R + 1) continue;
       const left = T.boltIn(q, this.time), eta = ahead / Math.max(10, k.speed);
       if (left < BOLT_WARN + 0.3 && Math.abs(left - eta) < 0.5) lane = q.d > 0 ? q.d - BOLT_R - 2 : q.d + BOLT_R + 2;
+    }
+    // おもち：近ければ踏みに行く
+    for (const m of T.mochis) if (T.wrapS(m.s - k.proj.s) < 40 && Math.abs(lane - m.d) < 5) lane = m.d;
+    // 羊：着くころの位置を読んで、いちばん近いすきまへ
+    for (const h of T.herds) {
+      const ahead = T.wrapS(h.s - k.proj.s);
+      if (ahead > 52) continue;
+      const t = this.time + ahead / Math.max(10, k.speed), ds = Array.from({ length: h.n }, (_, i) => T.sheepAt(h, i, t).d);
+      const room = (l: number) => Math.min(...ds.map((d) => Math.abs(d - l)));
+      if (room(lane) < 3.4) lane = [-8.5, -6, -3, 0, 3, 6, 8.5].sort((a, z) => (room(a) > 3.4 ? Math.abs(a - lane) : 99 - room(a)) - (room(z) > 3.4 ? Math.abs(z - lane) : 99 - room(z)))[0];
+    }
+    // 光る板：着くころに光っている側へ
+    for (const f of T.flashes) {
+      const ahead = T.wrapS(f.s0 - k.proj.s);
+      if (ahead < 34 && k.index % 3) { lane = T.flashAt(f, this.time + ahead / Math.max(10, k.speed) + 0.08).side * FLASH_D; break; }
     }
     // からくり門：着くころに開いている側へ
     for (const g of T.gates) {

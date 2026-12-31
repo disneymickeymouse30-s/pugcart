@@ -6,6 +6,9 @@ import { raiun } from './scene-raiun';
 import { SHOP_TEXT, shotengai } from './scene-shotengai';
 import { getsumen } from './scene-getsumen';
 import { kaseki } from './scene-kaseki';
+import { hanabi, HANABI_TEXT, WATER_Y } from './scene-hanabi';
+import { hitsuji } from './scene-hitsuji';
+import { mochi, MOCHI_TEXT } from './scene-mochi';
 import { hotaru } from './scene-hotaru';
 import { kaitei } from './scene-kaitei';
 import { kojo, KOJO_TEXT } from './scene-kojo';
@@ -17,7 +20,7 @@ import { THEMES } from './themes';
 import { ROAD_HALF, WALL_D, type Track, type Zone } from './track';
 
 /** 看板に使う全文字（字体の先読み用） */
-export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + COURSES.map((c) => c.gate + c.name).join('');
+export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + COURSES.map((c) => c.gate + c.name).join('');
 export const DISPLAY = '"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -35,7 +38,7 @@ export interface Ctx {
 }
 
 export function buildWorld(track: Track): World {
-  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo', clouds = track.course.id === 'raiun';
+  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo', clouds = track.course.id === 'raiun', river = track.course.id === 'hanabi';
   const scene = new THREE.Scene(), updates: ((t: number) => void)[] = [];
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -49,7 +52,7 @@ export function buildWorld(track: Track): World {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       sun: { value: T.sunDir.clone().normalize() }, a0: { value: c3(T.sky[0]) }, a1: { value: c3(T.sky[1]) }, a2: { value: c3(T.sky[2]) }, a3: { value: c3(T.sky[3]) },
-      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon || track.course.id === 'hotaru' ? 1 : 0 },
+      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon || river || track.course.id === 'hotaru' ? 1 : 0 },
     },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; uniform vec3 sun, a0, a1, a2, a3, band, halo; uniform float disc, stars;
@@ -95,6 +98,8 @@ export function buildWorld(track: Track): World {
     if (terraces && d > WALL_D + 10) { y += Math.max(0, d - 26) * 0.075; y = Math.min(y, Math.floor(y / 1.8) * 1.8 + Math.max(0, (y / 1.8 % 1 + 1) % 1 - 0.8) * 9); }
     // 海辺：朝日の側は海へ沈む
     if (sea) y += (-6 - y) * THREE.MathUtils.smoothstep(x, 4, 40) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 34);
+    // 花火大橋：道は水に浮かぶ土手の上
+    if (river) y += (WATER_Y - 5 - y) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 27);
     // 谷：道から離れると、段のある岩壁になる
     if (canyon) { const w = Math.max(0, Math.min(6, (d - 30 + Math.sin(x * 0.07 + z * 0.05) * 5) / 7)), f = w % 1; y += (Math.floor(w) + THREE.MathUtils.smoothstep(f, 0.55, 1)) * 5; }
     // 雲海：もこもこの起伏
@@ -179,7 +184,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi })[track.course.id](ctx);
 
   // ── スタートゲート ──
   const st = track.at(0); b.origin(st.x, st.y, st.z, st.h);

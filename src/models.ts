@@ -128,6 +128,31 @@ export function makeDoor(w: number, h: number): THREE.Mesh {
   return b.mesh(matte);
 }
 
+/** つきたてのおもち（木の台つき）。mochi だけを伸び縮みさせる */
+export function makeMochi(r: number): { root: THREE.Group; mochi: THREE.Mesh } {
+  const base = new Builder(), m = new Builder(), root = new THREE.Group();
+  base.cyl('#b0794a', [0, 0.05, 0], [r * 1.12, 0.14, r * 1.12]).cyl('#e4452f', [0, 0.08, 0], [r * 1.02, 0.14, r * 1.02]);
+  m.ball('#fffdf6', [0, 0, 0], [r * 0.94, 0.95, r * 0.94]).ball('#ff9fae', [0, 0.72, 0], [r * 0.36, 0.3, r * 0.36]);
+  for (const x of [-1, 1]) m.ball('#33201f', [x * r * 0.3, 0.42, r * 0.76], [0.13, 0.17, 0.1]).ball('#ffb8c0', [x * r * 0.5, 0.3, r * 0.7], [0.2, 0.12, 0.1]);
+  const mochi = m.mesh(shiny); mochi.position.y = 0.15; root.add(base.mesh(matte), mochi); return { root, mochi };
+}
+
+/** 羊。正面は +z */
+export function makeSheep(): THREE.Mesh {
+  const b = new Builder(true), w = '#fffaf0';
+  b.ball(w, [0, 1.25, 0], [0.95, 0.85, 1.25]);
+  for (let i = 0; i < 12; i++) { const a = i * 0.524; b.ball(i % 2 ? w : '#f1e8da', [Math.sin(a) * 0.72, 1.3 + (i % 3 - 1) * 0.42, Math.cos(a) * 0.95], 0.5); }
+  // 顔は犬たちと同じ鼻ぺちゃ：クリーム色の丸顔、くるんと巻いた角、ねむそうな目
+  const f = '#f0cfa4', d = '#8a5c4a';
+  b.ball(w, [0, 1.95, -0.2], [0.6, 0.4, 0.8]).ball(f, [0, 1.62, 1.35], [0.6, 0.54, 0.44]).ball('#fbe6cc', [0, 1.42, 1.68], [0.36, 0.22, 0.16]).ball(d, [0, 1.55, 1.82], [0.13, 0.08, 0.06]);
+  for (const [x, y] of [[0, 2.12], [-0.34, 2.02], [0.34, 2.02]]) b.ball(w, [x, y, 1.3], [0.3, 0.24, 0.32]);
+  for (const x of [-1, 1]) {
+    b.add(new THREE.TorusGeometry(0.24, 0.11, 6, 10, Math.PI * 1.6), '#c99a5a', { p: [x * 0.7, 1.72, 1.2], r: [0, Math.PI / 2, 0] }).ball('#33201f', [x * 0.3, 1.68, 1.72], [0.1, 0.09, 0.06]).ball(f, [x * 0.3, 1.76, 1.71], [0.14, 0.07, 0.08]).ball('#ffab9a', [x * 0.44, 1.5, 1.66], [0.11, 0.07, 0.06]);
+    for (const z of [-0.7, 0.7]) b.cyl(d, [x * 0.45, 0.35, z], [0.15, 0.8, 0.15]);
+  }
+  return b.mesh(matte);
+}
+
 /** 落雷の目印（足もとの円）と稲妻 */
 export function makeBolt(r: number): { root: THREE.Group; mark: THREE.Mesh; bolt: THREE.Mesh } {
   const root = new THREE.Group(), mark = new THREE.Mesh(new THREE.CircleGeometry(r, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.85, depthWrite: false }));

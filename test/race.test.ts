@@ -193,6 +193,44 @@ describe('天の川カップの仕掛け', () => {
   });
 });
 
+describe('初夢カップの仕掛け', () => {
+  const byId = (id: string) => new Track(COURSES.find((c) => c.id === id));
+  it('3つ並んだおもちは、まっすぐ走れば続けて跳ねられ、加速する', () => {
+    const t = byId('mochi'), rows = t.mochis.filter((m, i) => t.mochis[i + 2] && Math.abs(t.mochis[i + 2].s - m.s - 40) < 0.01 && t.mochis[i + 2].d === m.d);
+    expect(rows).toHaveLength(2);
+    for (const m of rows) for (const who of [0, 3, 7]) {
+      const k = new Kart(RACERS[who], 0); k.place3(t, m.s - 8, m.d); k.speed = k.maxSpeed; let n = 0, fast = 0;
+      for (let i = 0; i < 150; i++) {
+        const p = t.at(k.proj.s + 14, m.d), err = Math.atan2(Math.sin(Math.atan2(p.x - k.x, p.z - k.z) - k.h), Math.cos(Math.atan2(p.x - k.x, p.z - k.z) - k.h));
+        k.update(DT, { ...noControls(), throttle: 1, steer: Math.max(-1, Math.min(1, -err * 3)) }, t, (e) => { if (e === 'mochi') n++; }); fast = Math.max(fast, k.speed);
+      }
+      expect(n).toBe(3); expect(fast).toBeGreaterThan(k.maxSpeed * 1.15);
+    }
+  });
+  it('おもち1つだけでは加速しない', () => {
+    const t = byId('mochi'), k = new Kart(RACERS[0], 0), m = t.mochis[2]; k.place3(t, m.s, m.d); k.speed = 20; k.update(DT, noControls(), t, () => {}); expect(k.grounded).toBe(false); expect(k.boost).toBe(0);
+  });
+  it('羊は柵の外から外へ歩き、いつでも通れるすきまがある', () => {
+    const t = byId('hitsuji');
+    for (const h of t.herds) for (let q = 0; q < h.period; q += 0.1) {
+      const ds = Array.from({ length: h.n }, (_, i) => t.sheepAt(h, i, q).d);
+      expect([-8.5, -6, -3, 0, 3, 6, 8.5].some((l) => ds.every((d) => Math.abs(d - l) > 3))).toBe(true);
+    }
+  });
+  it('羊にぶつかると減速するが回転はせず、続けては当たらない。毛布なら防ぐ', () => {
+    const t = byId('hitsuji'), h = t.herds[0];
+    for (const shield of [0, 9]) {
+      const ev: string[] = [], race = new Race(t, 0, (e) => { if ('kart' in e && e.kart.index === 0) ev.push(e.type); }, rng(3)), k = race.karts[0]; race.countdown = 0; race.time = h.period * 0.55;
+      const q = t.sheepAt(h, 0, race.time); k.place3(t, q.s, q.d); k.speed = 25; k.shield = shield; for (let i = 0; i < 20; i++) race.update(DT, noControls());
+      expect(ev.filter((e) => e === (shield ? 'blocked' : 'sheep'))).toHaveLength(1); expect(k.spin).toBe(0); if (!shield) expect(k.speed).toBeLessThan(12);
+    }
+  });
+  it('板は光っている側だけが加速し、左右が入れ替わる', () => {
+    const t = byId('hanabi'), f = t.flashes[0]; expect(t.flashAt(f, 0).side).toBe(-t.flashAt(f, f.period / 2 + 0.01).side);
+    for (const on of [true, false]) { const race = new Race(t, 0, () => {}, rng(3)), k = race.karts[0]; race.countdown = 0; k.place3(t, f.s0 + 3, t.flashAt(f, DT).side * (on ? 1 : -1) * 3.9); race.update(DT, noControls()); expect(k.boost > 1).toBe(on); }
+  });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
   const used = new Set<string>();
   afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
@@ -210,6 +248,9 @@ describe.each(COURSES)('レース $name', (course) => {
     if (course.orbs) { expect(seen.light).toBeGreaterThan(0); expect(seen.shine).toBeGreaterThan(0); }
     if (course.whirls) expect(seen.whirl).toBeGreaterThan(0);
     if (course.bolts) expect(seen.thunder).toBeGreaterThan(50);
+    if (course.mochis) expect(seen.mochi).toBeGreaterThan(20);
+    if (course.sheep) { expect(seen.sheep).toBeGreaterThan(0); expect(seen.sheep).toBeLessThan(60); }
+    if (course.flashes) expect(seen.flash).toBeGreaterThan(20);
     if (course.belts) expect(seen.belt).toBeGreaterThan(0);
     if (course.winds) expect(seen.wind).toBeGreaterThan(0);
     if (course.ice) expect(seen.ice).toBeGreaterThan(0);

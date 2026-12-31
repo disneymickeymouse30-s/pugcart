@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeBag, makeBolt, makeDoor, makeKart, makeRock, makeShot, dogHead, type KartModel } from './models';
+import { makeBag, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
@@ -10,10 +10,10 @@ import { HOWL_RADIUS, LAPS, LIGHTS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
-import { BOLT_R, BOLT_WARN, DOOR_H, DOOR_W, ROCK_R, Track } from './track';
+import { BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { THEMES } from './themes';
-import { buildWorld, signText, type World } from './world';
+import { buildWorld, canvasTex, signText, type World } from './world';
 
 type State = 'title' | 'select' | 'course' | 'table' | 'podium' | 'race' | 'result';
 const LEVELS: [string, number][] = [['のんびり', -0.09], ['ふつう', -0.02], ['本気', 0.03]];
@@ -46,6 +46,12 @@ async function boot() {
   const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); actors.add(m.root); return m; });
   const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
   const rockProto = makeRock(ROCK_R), doorProto = makeDoor(DOOR_W, DOOR_H);
+  // 光る板。花火の絵を、光った版と消えた版で描き分ける
+  const boardMat = [false, true].map((on) => new THREE.MeshBasicMaterial({ map: canvasTex(160, 192, (g) => {
+    g.fillStyle = on ? '#fff3a8' : '#4a4058'; g.fillRect(0, 0, 160, 192); g.fillStyle = on ? '#ff5a3c' : '#5f5470'; g.fillRect(8, 8, 144, 176); g.lineCap = 'round'; g.translate(80, 96);
+    for (let i = 0; i < 12; i++) { g.rotate(Math.PI / 6); g.strokeStyle = on ? (i % 2 ? '#ffffff' : '#ffe14d') : '#7d7290'; g.lineWidth = 9; g.beginPath(); g.moveTo(0, 22); g.lineTo(0, i % 2 ? 48 : 62); g.stroke(); }
+  }) }));
+  const boardGeo = new THREE.PlaneGeometry(FLASH_W * 2, 6).rotateX(-Math.PI / 2), sheepProto = makeSheep();
   // ほたる（道にいるものと、自分のカートのまわりを回る集めた分）
   const flies = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: '#e9ff8a' }), 64), glows = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: '#c8ff5a', transparent: true, opacity: 0.26, depthWrite: false }), 64);
   for (const m of [flies, glows]) { m.frustumCulled = false; m.count = 0; actors.add(m); }
@@ -70,16 +76,19 @@ async function boot() {
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
     rockMeshes = track.rocks.map((r) => { const m = rockProto.clone(); m.rotation.order = 'YXZ'; m.rotation.y = track.at(r.s).h; actors.add(m); return m; });
     doorMeshes = track.gates.map((g) => { const m = doorProto.clone(); m.rotation.y = track.at(g.s).h; actors.add(m); return m; });
     bolts = track.bolts.map((q) => { const m = makeBolt(BOLT_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h; actors.add(m.root); return m; });
+    mochis = track.mochis.map((q) => { const m = makeMochi(MOCHI_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h + Math.PI; actors.add(m.root); return { ...m, t: 9 }; });
+    sheep = track.herds.map((h) => Array.from({ length: h.n }, () => { const m = sheepProto.clone(); actors.add(m); return m; }));
+    boards = track.flashes.map((f) => [-1, 1].map((side) => { const m = new THREE.Mesh(boardGeo, boardMat[0]), p = track.at(f.s0 + 3, side * FLASH_D), a = track.at(f.s0), z = track.at(f.s1); m.rotation.order = 'YXZ'; m.rotation.set(-Math.atan2(z.y - a.y, 6), p.h, 0); m.position.set(p.x, p.y + 0.09, p.z); actors.add(m); return m; }));
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
   };
@@ -106,10 +115,11 @@ async function boot() {
   };
   const gpKey = () => `${CUPS[cup].key}.${level}`;
   const bestLine = () => {
-    $('#gpbest').textContent = CUPS.flatMap((c) => {
+    const rows = CUPS.flatMap((c) => {
       const v = LEVELS.flatMap(([n], i) => { const p = store.get(`${c.key}.${i}`); return p ? [`${n} ${p}位`] : []; });
-      return v.length ? [`${c.name}最高順位　${v.join('　')}`] : [];
-    }).join('\n');
+      return v.length ? [`${c.name}　${v.join('　')}`] : [];
+    });
+    $('#gpbest').replaceChildren(...(rows.length ? ['グランプリ最高順位', ...rows] : []).map((t) => { const e = document.createElement('span'); e.textContent = t; return e; }));
   };
   /** コース選択の「レース開始」：グランプリなら第1戦から始める */
   const startRun = () => { gp = gpMode ? new GrandPrix(CUP_SIZE, RACERS.length) : null; if (gp) setCourse(cup * CUP_SIZE); toRace(); };
@@ -132,6 +142,9 @@ async function boot() {
       if (e.type === 'land' || e.type === 'wall') burst(k.x, k.y + 0.3, k.z, ['#e8cfa8'], 8, 0.5, 2.5);
       if (e.type === 'puddle') burst(k.x, k.y + 0.4, k.z, ['#c9f0fa', '#7fc4dc', '#ffffff'], 16, 0.4, 5);
       if (e.type === 'ice') burst(k.x, k.y + 0.3, k.z, ['#ffffff', '#bfe9ff'], 12, 0.3, 4);
+      if (e.type === 'mochi') { burst(k.x, k.y + 0.5, k.z, ['#ffffff', '#ffd3da'], 12, 0.35, 4); track.mochis.forEach((q, i) => { if (Math.hypot(q.x - k.x, q.z - k.z) < MOCHI_R + 1) mochis[i].t = 0; }); if (mine && k.mochi > 1) hud.message(`${k.mochi}連もち！`); }
+      if (e.type === 'sheep') { burst(k.x, k.y + 1, k.z, ['#fffaf0', '#f1e8da'], 20, 0.55, 4); if (mine) hud.message('もふっ！'); }
+      if (e.type === 'flash') burst(k.x, k.y + 0.6, k.z, ['#ffe14d', '#ff5a3c', '#ffffff', '#6fd0ff'], 18, 0.35, 6);
       if (e.type === 'light') burst(k.x, k.y + 1.2, k.z, ['#e9ff8a', '#fffbe0'], 6, 0.25, 2);
       if (e.type === 'shine') burst(k.x, k.y + 1, k.z, ['#e9ff8a', '#fffbe0', '#8fe86a'], 24, 0.4, 6);
       if (e.type === 'whirl') burst(k.x, k.y + 0.4, k.z, ['#ffffff', '#bff4ff'], 12, 0.35, 4);
@@ -277,6 +290,12 @@ async function boot() {
       const left = track.boltIn(q, race.time), { mark, bolt } = bolts[i], warn = left < BOLT_WARN; mark.visible = warn; mark.scale.setScalar(Math.max(0.05, 1 - left / BOLT_WARN));
       bolt.visible = q.period - left < 0.22 && race.time > 0.3; bolt.scale.x = Math.sin(time * 70) > 0 ? 1 : -1;
     });
+    mochis.forEach((m) => { m.t += dt; const q = Math.exp(-m.t * 3.2) * Math.cos(m.t * 17) * 0.55 + Math.sin(time * 2.4) * 0.03; m.mochi.scale.set(1 + q * 0.35, 1 - q, 1 + q * 0.35); });
+    track.herds.forEach((h, i) => sheep[i].forEach((m, j) => {
+      const q = track.sheepAt(h, j, race.time), p = track.at(q.s, q.d), a = Math.abs(Math.sin(race.time * 5 + j * 1.3)); m.visible = Math.abs(q.d) < 18.4;
+      m.position.set(p.x, p.y + a * 0.22 - Math.max(0, Math.abs(q.d) - WALL_D) * 0.1, p.z); m.rotation.set(0, p.h - h.dir * Math.PI / 2, Math.sin(race.time * 5 + j * 1.3) * 0.06);
+    }));
+    track.flashes.forEach((f, i) => { const { side, left } = track.flashAt(f, race.time); boards[i].forEach((m, j) => { m.material = boardMat[(j ? 1 : -1) === side && (left > 0.4 || Math.sin(time * 45) > 0) ? 1 : 0]; }); });
     let fly = 0;
     const putFly = (x: number, y: number, z: number, s: number) => { if (fly > 63) return; flies.setMatrixAt(fly, flyM.makeScale(s, s, s).setPosition(x, y, z)); glows.setMatrixAt(fly++, flyM.makeScale(s * 2.5, s * 2.5, s * 2.5).setPosition(x, y, z)); };
     race.orbs.forEach((o, i) => { if (o.off <= 0) putFly(o.x + Math.sin(time * 1.7 + i) * 0.25, o.y + 1.15 + Math.sin(time * 2.3 + i * 2) * 0.25, o.z + Math.cos(time * 1.4 + i) * 0.25, 0.26 + Math.sin(time * 5 + i) * 0.04); });

@@ -1,5 +1,5 @@
 import type { Racer } from './racers';
-import { ROAD_HALF, WALL_D, type Projection, type Track } from './track';
+import { MOCHI_GAP, MOCHI_R, ROAD_HALF, WALL_D, type Projection, type Track } from './track';
 
 export interface Controls { throttle: number; brake: number; steer: number; drift: boolean; item: boolean }
 export const noControls = (): Controls => ({ throttle: 0, brake: 0, steer: 0, drift: false, item: false });
@@ -8,7 +8,7 @@ export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
 
 /** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
 export const NORI_TIME = 5;
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
@@ -27,6 +27,8 @@ export class Kart {
   belt = 0;
   /** うず潮の中か、集めたほたるの数 */
   whirl = false; lights = 0;
+  /** 続けて踏んだおもちの数。羊にぶつかった直後の猶予 */
+  mochi = 0; fluff = 0;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -55,7 +57,7 @@ export class Kart {
   }
 
   update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
-    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool'] as const) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff'] as const) this[k] = Math.max(0, this[k] - dt);
     const r = this.racer, spinning = this.spin > 0, g = track.gravity;
     const steer = spinning ? 0 : c.steer;
     this.steer += (steer - this.steer) * Math.min(1, dt * 10);
@@ -185,6 +187,15 @@ export class Kart {
       this.vy = 9.5 + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; this.launched = true; this.tricked = false; emit('vent');
     }
 
+    if (this.grounded) {
+      if (!spinning && track.mochis.some((m) => Math.hypot(m.x - this.x, m.z - this.z) < MOCHI_R)) {
+        if (++this.mochi > 1) this.boost = Math.max(this.boost, 0.75);
+        // 速さに合わせて、次のおもちに届く高さで跳ねる
+        const fast = Math.max(this.speed, this.boost > 0 ? max * (this.mochi > 1 ? 1.2 : 1) : 0);
+        this.vy = Math.max(6, Math.min(10.5, GRAVITY * MOCHI_GAP / 2 / Math.max(1, fast)));
+        this.grounded = false; this.launched = true; this.tricked = false; emit('mochi');
+      } else this.mochi = 0;
+    }
     if (this.grounded && !spinning && this.boost < 0.6 && track.pads.some((z) => track.inZone(z, p.s, p.d))) {
       this.boost = 1.1; emit('pad');
     }

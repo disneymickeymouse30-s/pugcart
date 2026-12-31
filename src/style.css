@@ -118,8 +118,11 @@ button.go.alt { background: var(--cream); color: var(--ink); } button.go.alt:hov
 #touch button::after { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
 @media (max-width: 700px) { #chooser { justify-items: stretch; } #cups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } #cups button { padding: 0 2px; font-size: clamp(12px, 3.7vw, 15px); white-space: nowrap; } }
 @media (max-height: 480px) { #cups button { padding: 0 12px; font-size: 14px; white-space: nowrap; } #course h2 { font-size: clamp(22px, 3.6vw, 34px); white-space: nowrap; } }
-@media (max-width: 700px) { #cups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; } #cups button { min-height: 44px; font-size: 15px; } }
+@media (max-width: 700px) { #cups { gap: 7px; } #cups button { min-height: 44px; font-size: clamp(12px, 3.6vw, 15px); } }
 @media (max-width: 700px) and (max-height: 740px) { #course h2 { font-size: 26px; } #cups button { min-height: 40px; } #chooser { top: 12px; gap: 6px; } }
 @media (max-width: 340px) { #title h1 { font-size: 64px; } }
 @media (max-width: 700px) and (max-height: 620px) { #course h2 { font-size: 26px; } #cups button { min-height: 38px; } #chooser { gap: 7px; } }
 @media (max-height: 480px) { #cups { gap: 6px; } #cups button { padding: 0 9px; font-size: 13px; } }
+#gpbest span { display: block; }
+@media (max-height: 480px) { #cups button { padding: 0 7px; font-size: 12px; } #gpbest { max-width: 560px; } #gpbest span { display: inline-block; margin-right: 18px; } }
+@media (max-height: 480px) { #course h2 { font-size: clamp(18px, 2.9vw, 26px); } #cups { gap: 5px; flex-wrap: nowrap; } #cups button { padding: 0 5px; } #chooser { right: 12px; gap: 10px; } }
