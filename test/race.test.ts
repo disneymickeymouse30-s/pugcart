@@ -310,6 +310,29 @@ describe('宇宙空間カップの仕掛け', () => {
   it('毛布があれば、吸いこまれない', () => { const { ev, r, t, k } = race('hole'), h = t.holes[0]; k.place3(t, h.s, h.d); k.shield = 5; r.update(DT, noControls()); expect(ev).toContain('blocked'); expect(ev).not.toContain('swallow'); expect(k.shield).toBe(0); });
 });
 
+describe('電車コースカップの仕掛け', () => {
+  const T = (id: string) => new Track(COURSES.find((c) => c.id === id)!);
+  const race = (id: string) => { const ev: string[] = [], r = new Race(T(id), 0, (e) => ev.push(e.type), rng(3)); r.countdown = 0; r.karts.slice(1).forEach((k) => { k.place3(r.track, r.track.length * 0.98, 0); k.finish = 1; }); return { ev, r, t: r.track, k: r.karts[0] }; };
+  const go = { ...noControls(), throttle: 1 }, aim = (t: Track, k: Kart, d: number) => { const p = t.at(k.proj.s + 9, d); k.h = Math.atan2(p.x - k.x, p.z - k.z); };
+  it('路面電車の真うしろを走ると、追い風で加速する。横にいれば何も起きない', () => {
+    for (const [d, want] of [[-4, true], [4, false]] as const) { const { ev, r, t, k } = race('roden'); k.place3(t, t.tramAt(t.trams[1], 0) - 32, d); k.speed = 25; for (let i = 0; i < 50; i++) { aim(t, k, d); r.update(DT, go); } expect(ev.includes('draft')).toBe(want); expect(ev).not.toContain('tram'); }
+  });
+  it('路面電車は通り抜けられない。追突しても、横へ出れば追い越せる', () => {
+    const { ev, r, t, k } = race('roden'); k.place3(t, t.tramAt(t.trams[1], 0) - 30, -4); k.speed = 28;
+    for (let i = 0; i < 60 * 3; i++) { aim(t, k, -4); r.update(DT, go); const gap = t.wrapS(t.tramAt(t.trams[1], r.time) - k.proj.s); expect(gap > 8 && gap < 100).toBe(true); } expect(ev).toContain('tram');
+    for (let i = 0; i < 60 * 5; i++) { aim(t, k, 4); r.update(DT, go); } expect(t.wrapS(k.proj.s - t.tramAt(t.trams[1], r.time))).toBeLessThan(200);
+  });
+  it('切符があれば改札で加速し、切符はなくなる。なければ止められる', () => {
+    for (const has of [true, false]) { const { ev, r, t, k } = race('metro'); k.place3(t, t.wickets[1] - 5, 3); k.speed = 27; k.ticket = has; for (let i = 0; i < 20; i++) { aim(t, k, 3); r.update(DT, go); } expect(ev.filter((e) => e === 'pass' || e === 'stopped')).toEqual([has ? 'pass' : 'stopped']); expect(k.ticket).toBe(false); if (has) expect(k.speed).toBeGreaterThan(28); else expect(k.speed).toBeLessThan(18); }
+  });
+  it('切符は1枚だけ持てる', () => { const { ev, r, t, k } = race('metro'), q = t.tickets[0]; k.place3(t, q.s, q.d); r.update(DT, noControls()); expect(k.ticket).toBe(true); r.tickets[0].off = 0; r.update(DT, noControls()); expect(ev.filter((e) => e === 'ticket')).toHaveLength(1); expect(r.tickets[0].off).toBeLessThanOrEqual(0); });
+  it('どの改札の手前にも、切符がある', () => { const t = T('metro'); for (const w of t.wickets) expect(t.tickets.some((q) => { const a = t.wrapS(w - q.s); return a > 30 && a < 120; })).toBe(true); });
+  it('レールに乗ると、ハンドルを切らなくても曲がって終わりまで進む', () => {
+    const t = T('yako'); for (const z of t.slides) { const k = new Kart(RACERS[0], 0), ev: string[] = []; k.place3(t, z.s0 + 0.5, z.ds[0]); k.speed = 26; let on = 0, off = 0; for (let i = 0; i < 60 * 5 && k.proj.s < z.s1 - 2; i++) { k.update(DT, go, t, (e) => ev.push(e)); if (k.rail) { on++; off = Math.max(off, Math.abs(k.proj.d - t.slideD(z, k.proj.s))); } } expect(ev.filter((e) => e === 'grind')).toHaveLength(1); expect(ev).not.toContain('wall'); expect(on).toBeGreaterThan(60); expect(off).toBeLessThan(1.2); expect(k.speed).toBeGreaterThan(33); }
+  });
+  it('レールの上でドリフトボタンを押すと、飛び降りる', () => { const t = T('yako'), z = t.slides[0], k = new Kart(RACERS[0], 0); k.place3(t, z.s0 + 10, t.slideD(z, z.s0 + 10)); k.speed = 28; k.update(DT, go, t, () => {}); expect(k.rail).toBe(true); k.update(DT, { ...go, drift: true }, t, () => {}); expect(k.rail).toBe(false); expect(k.grounded).toBe(false); for (let i = 0; i < 20; i++) k.update(DT, go, t, () => {}); expect(k.y - k.proj.y).toBeGreaterThan(0.8); });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
   const used = new Set<string>();
   afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
@@ -339,6 +362,9 @@ describe.each(COURSES)('レース $name', (course) => {
     if (course.floats) expect(seen.float).toBeGreaterThan(8 * course.floats.length * LAPS - 12);
     if (course.comets) expect(seen.comet).toBeGreaterThan(20);
     if (course.holes) { expect(seen.swing).toBeGreaterThan(40); expect(seen.swallow).toBeGreaterThan(0); expect(seen.swallow).toBeLessThan(70); }
+    if (course.trams) { expect(seen.draft).toBeGreaterThan(10); expect(seen.tram ?? 0).toBeLessThan(25); }
+    if (course.wickets) { expect(seen.pass).toBeGreaterThan(60); expect(seen.stopped).toBeGreaterThan(5); expect(seen.stopped).toBeLessThan(80); }
+    if (course.slides) expect(seen.grind).toBeGreaterThan(80);
     if (course.belts) expect(seen.belt).toBeGreaterThan(0);
     if (course.winds) expect(seen.wind).toBeGreaterThan(0);
     if (course.ice) expect(seen.ice).toBeGreaterThan(0);

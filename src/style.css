@@ -140,3 +140,8 @@ button.go.alt { background: var(--cream); color: var(--ink); } button.go.alt:hov
 @media (max-width: 700px) and (max-height: 480px) { #courses { grid-template-columns: repeat(3, minmax(0, 1fr)); } #level { order: 0; flex-basis: auto; } .dock .row { justify-content: space-between; } }
 /* 長い知らせは、画面の幅に1行で収まる大きさにする */
 #msg { font-size: min(clamp(46px, 13vmin, 120px), calc(90vw / var(--n, 4))); white-space: nowrap; }
+/* カップが9つ：横画面は5列、せまい縦画面は字を小さくして3列 */
+@media (max-height: 480px) { #cups { grid-template-columns: repeat(5, auto); gap: 5px; } #cups button { padding: 0 8px; font-size: 12px; } #course h2 { font-size: clamp(18px, 2.7vw, 26px); } }
+@media (max-width: 700px) and (min-height: 481px) { #cups button { padding: 0; font-size: clamp(11px, 3.4vw, 15px); letter-spacing: -0.02em; } }
+@media (max-height: 480px) { #gpbest { font-size: 10.5px; line-height: 1.35; max-width: 640px; } #gpbest span { margin-right: 14px; } }
+@media (max-width: 345px) and (min-height: 481px) { #cups button { font-size: 10.5px; letter-spacing: -0.04em; } }

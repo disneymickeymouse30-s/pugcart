@@ -245,6 +245,36 @@ const SONGS: Song[] = [
     ],
     roots: [[40, 40], [36, 43], [45, 38], [36, 47]],
   },
+  { // ガタゴト路面電車：はずむ港町の行進曲
+    bpm: 138, swing: 0.2, wave: 'square',
+    lead: [
+      [67, 0, 71, 74, 0, 71, 67, 0, 69, 0, 72, 0, 76, 0, 74, 0],
+      [74, 0, 72, 71, 0, 69, 71, 0, 67, 0, 64, 0, 67, 0, 0, 0],
+      [76, 0, 74, 76, 0, 79, 76, 0, 74, 0, 71, 0, 67, 0, 71, 0],
+      [72, 0, 71, 69, 0, 66, 69, 0, 67, 67, 0, 62, 67, 0, 0, 0],
+    ],
+    roots: [[43, 45], [38, 43], [48, 43], [38, 43]],
+  },
+  { // わんこ地下鉄：朝の混雑をすりぬける、低くうねるリズム
+    bpm: 152, swing: 0.1, wave: 'triangle',
+    lead: [
+      [62, 0, 65, 0, 69, 68, 0, 65, 62, 0, 0, 60, 62, 0, 65, 0],
+      [67, 0, 70, 0, 74, 72, 0, 70, 67, 0, 0, 65, 67, 0, 69, 0],
+      [77, 0, 76, 74, 0, 72, 0, 69, 70, 0, 72, 0, 74, 0, 70, 0],
+      [69, 0, 73, 0, 76, 0, 73, 69, 74, 0, 74, 0, 62, 0, 0, 0],
+    ],
+    roots: [[38, 38], [43, 43], [41, 46], [45, 38]],
+  },
+  { // 夜行列車の大鉄橋：汽車のリズムで駆ける、夜の短調
+    bpm: 168, swing: 0, wave: 'square',
+    lead: [
+      [66, 66, 0, 66, 69, 0, 73, 0, 71, 0, 69, 71, 0, 73, 69, 0],
+      [62, 62, 0, 62, 66, 0, 69, 0, 68, 0, 66, 68, 0, 64, 0, 0],
+      [78, 0, 76, 0, 73, 0, 74, 76, 0, 74, 73, 0, 71, 0, 69, 0],
+      [71, 0, 69, 0, 68, 0, 65, 0, 66, 0, 73, 0, 66, 0, 66, 0],
+    ],
+    roots: [[42, 45], [38, 40], [42, 38], [35, 42]],
+  },
 ];
 
 export class Sound {
@@ -345,6 +375,12 @@ export class Sound {
       case 'updraft': this.hiss(t, 0.6, 0.18, 2200); this.tone(420, 1260, t, 0.55, 0.09, 'sine'); break;
       case 'ring': [988, 1319, 1760].forEach((f, i) => this.tone(f, f, t + i * 0.05, 0.22, 0.09, 'triangle')); this.hiss(t, 0.3, 0.12, 1800); break;
       case 'swoop': this.hiss(t, 0.45, 0.32, 700); this.tone(220, 880, t, 0.3, 0.13, 'triangle'); break;
+      case 'draft': this.hiss(t, 0.7, 0.3, 1400); this.tone(330, 880, t, 0.4, 0.09, 'triangle'); break;
+      case 'tram': this.tone(150, 90, t, 0.14, 0.2, 'square'); [0.08, 0.26].forEach((d) => this.tone(1480, 1470, t + d, 0.3, 0.09, 'triangle')); break;
+      case 'ticket': this.tone(988, 988, t, 0.08, 0.1, 'triangle'); this.tone(1319, 1319, t + 0.07, 0.14, 0.1, 'triangle'); break;
+      case 'pass': this.tone(1760, 1760, t, 0.09, 0.12, 'square'); this.hiss(t + 0.05, 0.5, 0.26, 1000); this.tone(260, 820, t + 0.05, 0.35, 0.1, 'sawtooth'); break;
+      case 'stopped': this.tone(740, 740, t, 0.2, 0.14, 'triangle'); this.tone(587, 587, t + 0.2, 0.34, 0.14, 'triangle'); break;
+      case 'grind': this.hiss(t, 0.4, 0.2, 4200); this.tone(700, 1250, t, 0.3, 0.07, 'sawtooth'); break;
       case 'float': this.tone(260, 780, t, 0.6, 0.1, 'sine'); this.tone(390, 1170, t + 0.12, 0.6, 0.06, 'sine'); break;
       case 'comet': [1047, 1319, 1568, 2093].forEach((f, i) => this.tone(f, f, t + i * 0.045, 0.24, 0.07, 'triangle')); this.hiss(t, 0.5, 0.18, 3200); break;
       case 'swing': this.tone(200, 1200, t, 0.38, 0.12, 'triangle'); this.hiss(t, 0.35, 0.2, 1500); break;

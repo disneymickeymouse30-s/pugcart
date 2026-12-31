@@ -48,6 +48,15 @@ export const TAIL_W = 2.6;
 export const SWING = 2.7;
 export const SPIT = 26;
 
+/** 路面電車：速さ、長さの半分、当たる幅の半分、追い風のとどく距離。切符を拾える半径。改札の柱の横位置。レールの高さ */
+export const TRAM_V = 15;
+export const TRAM_L = 8.7;
+export const TRAM_W = 2.8;
+export const DRAFT = 27;
+export const TICKET_R = 2.2;
+export const POSTS = [-5.75, 0, 5.75];
+export const RAIL_H = 0.4;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -65,6 +74,8 @@ export interface Lava extends Spot { r: number; period: number; phase: number }
 export interface Glide { s: number; end: number }
 export interface Drone { s: number; h: number; period: number; phase: number }
 export interface Comet { s: number; phase: number }
+export interface Tram { s: number; d: number }
+export interface Slide { s0: number; s1: number; ds: number[] }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -115,6 +126,13 @@ export class Track {
   readonly comets: Comet[];
   /** ブラックホール（r は吸いこまれる半径） */
   readonly holes: Whirl[];
+  /** 道を同じ向きに走る路面電車 */
+  readonly trams: Tram[];
+  readonly tickets: Spot[];
+  /** 自動改札の位置（m） */
+  readonly wickets: number[];
+  /** 飛び乗れるレール */
+  readonly slides: Slide[];
   /** 左右交互に光る加速板 */
   readonly flashes: Flash[];
   readonly bagRows: { s: number; ds: number[] }[];
@@ -161,6 +179,10 @@ export class Track {
     this.rails = (course.trains ?? []).map(([f, period, phase, dir]) => ({ s: L * f, period, phase, dir }));
     this.mirrors = (course.mirrors ?? []).map(([f, period, phase]) => ({ s: L * f, period, phase }));
     this.lavas = (course.lavas ?? []).map(([f, d, r, period, phase]) => ({ ...spot(L * f, d), r, period, phase }));
+    this.trams = (course.trams ?? []).map(([f, d]) => ({ s: L * f, d }));
+    this.tickets = (course.tickets ?? []).flatMap(([f, ds]) => ds.map((d) => spot(L * f, d)));
+    this.wickets = (course.wickets ?? []).map((f) => L * f);
+    this.slides = (course.slides ?? []).map(([f, len, ds]) => ({ s0: L * f, s1: L * f + len, ds }));
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -222,6 +244,15 @@ export class Track {
 
   /** 時刻 t の彗星。back を渡すと、そのぶん後ろのしっぽの位置 */
   cometAt(c: Comet, t: number, back = 0) { const u = t - back / COMET_V; return { s: this.wrapS(c.s + COMET_V * u), d: Math.sin(u * 0.55 + c.phase * Math.PI * 2) * 5 }; }
+
+  /** 時刻 t の路面電車の中心 */
+  tramAt(c: Tram, t: number) { return this.wrapS(c.s + TRAM_V * t); }
+
+  /** レールの s での横位置。並んだ位置をなめらかにつなぐ */
+  slideD(z: Slide, s: number) {
+    const u = Math.max(0, Math.min(0.9999, (s - z.s0) / (z.s1 - z.s0))) * (z.ds.length - 1), i = Math.floor(u), f = u - i;
+    return z.ds[i] + (z.ds[i + 1] - z.ds[i]) * f * f * (3 - 2 * f);
+  }
 
   mirrorD(m: Rock, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 6.5; }
 

@@ -133,9 +133,9 @@ export function makeDoor(w: number, h: number): THREE.Mesh {
 }
 
 /** 電車の1両。進む向きは +z。先頭は鼻ぺちゃ犬の顔 */
-export function makeCar(front: boolean): THREE.Mesh {
-  const b = new Builder(), c = '#e86a4a', w = '#fff3dc';
-  b.box(c, [0, 1.75, 0], [3.7, 1.8, 8.3]).box(w, [0, 3.2, 0], [3.7, 1.5, 8.3]).box('#8a4a3a', [0, 4.15, 0], [3.5, 0.5, 8.1]).box('#4a4048', [0, 0.6, 0], [3, 0.6, 7.6]);
+export function makeCar(front: boolean, [c, w, top]: string[] = ['#e86a4a', '#fff3dc', '#8a4a3a']): THREE.Mesh {
+  const b = new Builder();
+  b.box(c, [0, 1.75, 0], [3.7, 1.8, 8.3]).box(w, [0, 3.2, 0], [3.7, 1.5, 8.3]).box(top, [0, 4.15, 0], [3.5, 0.5, 8.1]).box('#4a4048', [0, 0.6, 0], [3, 0.6, 7.6]);
   for (const x of [-1, 1]) { for (let i = 0; i < 4; i++) b.box('#6fc4dc', [x * 1.87, 3.2, -2.9 + i * 1.95], [0.06, 1, 1.35]); for (const z of [-2.8, -1.5, 1.5, 2.8]) b.cyl('#33201f', [x * 1.25, 0.45, z], [0.48, 0.3, 0.48], [0, 0, Math.PI / 2]); }
   if (front) {
     b.ball('#e2b37a', [0, 2.5, 4], [1.85, 1.95, 1.1]).ball('#4a332c', [0, 1.95, 4.9], [1.05, 0.7, 0.45]).ball('#1a1010', [0, 2.35, 5.25], [0.34, 0.22, 0.18]);
@@ -144,6 +144,30 @@ export function makeCar(front: boolean): THREE.Mesh {
   }
   return b.mesh(matte);
 }
+
+/** 路面電車。中心が原点、正面が +z。うしろに追い風の筋がつく */
+export function makeTram(len: number, colors: string[]): { root: THREE.Group; wind: THREE.Mesh[] } {
+  const root = new THREE.Group(), b = new Builder(), a = makeCar(true, colors), z = makeCar(false, colors); a.position.z = 4.4; z.position.z = -4.4;
+  b.box('#33343c', [0, 2, 0], [2.8, 3, 1]).cyl('#5a6068', [0, 5.4, -3], [0.1, 3.6, 0.1], [-0.75, 0, 0]).cyl('#5a6068', [0, 6.7, -4.3], [0.1, 1.8, 0.1], [0, 0, Math.PI / 2]).box('#33343c', [0, 4.5, -2], [1.4, 0.3, 1.8]);
+  for (const x of [-1, 1]) b.ball('#ff5a4a', [x * 1.3, 2, -8.6], [0.32, 0.32, 0.12]); b.box('#6fc4dc', [0, 3.2, -8.56], [2.6, 1, 0.06]);
+  const wind = Array.from({ length: 9 }, (_, i) => { const m = new THREE.Mesh(G.box, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false })); m.scale.set(0.08, 0.08, 3); m.userData.i = i; m.userData.len = len; return m; });
+  root.add(a, z, b.mesh(matte), ...wind); return { root, wind };
+}
+
+/** 切符 */
+export function makeTicket(): THREE.Mesh {
+  const b = new Builder(); b.box('#ffb03a', [0, 0, 0], [2.1, 1.25, 0.16]).box('#fff3dc', [0, 0, 0], [1.8, 0.95, 0.2]).box('#e4452f', [0, 0.26, 0], [1.3, 0.16, 0.24]).ball('#e4452f', [0, -0.18, 0], [0.26, 0.2, 0.12]); for (const x of [-0.3, -0.1, 0.1, 0.3]) b.ball('#e4452f', [x, 0.05 - Math.abs(x) * 0.4 + 0.02, 0], [0.09, 0.11, 0.12]);
+  const m = b.mesh(glow, false); return m;
+}
+
+/** 自動改札の扉4組と、頭上の表示灯。扉は左右に開く */
+export function makeWicket(): { root: THREE.Group; flaps: THREE.Mesh[][]; lamps: THREE.Mesh[] } {
+  const root = new THREE.Group(), flap = new THREE.MeshStandardMaterial({ color: '#ff7a5a', roughness: 0.5, transparent: true, opacity: 0.88 }), flaps: THREE.Mesh[][] = [], lamps: THREE.Mesh[] = [], edges = [-12.1, -5.75, 0, 5.75, 12.1];
+  for (let i = 0; i < 4; i++) { const l = edges[i] + 0.35, r = edges[i + 1] - 0.35, w = (r - l) / 2; flaps.push([l, r].map((x, j) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.1, 0.16).translate((j ? -1 : 1) * w / 2, 0, 0), flap); m.position.set(x, 1.05, 0); root.add(m); return m; })); const q = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6).rotateY(Math.PI), WICKET_OFF); q.position.set((l + r) / 2, 7.8, -0.6); root.add(q); lamps.push(q); }
+  return { root, flaps, lamps };
+}
+const wicketMat = (ok: boolean) => new THREE.MeshBasicMaterial({ transparent: true, map: canvasMap((g) => { g.fillStyle = ok ? '#16603c' : '#7a1f1c'; g.beginPath(); g.roundRect(4, 4, 248, 248, 40); g.fill(); g.strokeStyle = ok ? '#8affb0' : '#ff8a7a'; g.lineWidth = 34; g.lineCap = 'round'; g.beginPath(); if (ok) g.arc(128, 128, 68, 0, 7); else { g.moveTo(72, 72); g.lineTo(184, 184); g.moveTo(184, 72); g.lineTo(72, 184); } g.stroke(); }) });
+export const WICKET_ON = wicketMat(true), WICKET_OFF = wicketMat(false);
 
 /** 踏切の警報機（1本分）。lamps は交互に光らせる2つの赤い灯、bar は下りる棒 */
 export function makeSignal(side: number): { root: THREE.Group; lamps: THREE.Mesh[]; bar: THREE.Group } {

@@ -1,5 +1,5 @@
 import type { Racer } from './racers';
-import { FLOAT_H, MOCHI_GAP, MOCHI_R, ROAD_HALF, WALL_D, type Projection, type Track } from './track';
+import { RAIL_H, FLOAT_H, MOCHI_GAP, MOCHI_R, ROAD_HALF, WALL_D, type Projection, type Track } from './track';
 
 export interface Controls { throttle: number; brake: number; steer: number; drift: boolean; item: boolean }
 export const noControls = (): Controls => ({ throttle: 0, brake: 0, steer: 0, drift: false, item: false });
@@ -8,7 +8,7 @@ export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
 
 /** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
 export const NORI_TIME = 5;
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi' | 'glide' | 'updraft' | 'swoop' | 'float';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl' | 'mochi' | 'glide' | 'updraft' | 'swoop' | 'float' | 'grind';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
@@ -37,6 +37,8 @@ export class Kart {
   glide = false; diving = false; lifted = false;
   /** 無重力で浮いているか、彗星のしっぽに乗っているか */
   float = false; tail = false;
+  /** レールの上を滑っているか、次に乗れるまでの秒数。電車の追い風を受けた秒数。切符を持っているか、改札の猶予 */
+  rail = false; railOff = 0; draft = 0; ticket = false; gated = 0;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -65,7 +67,7 @@ export class Kart {
   }
 
   update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
-    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff', 'burn'] as const) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool', 'fluff', 'burn', 'railOff', 'gated'] as const) this[k] = Math.max(0, this[k] - dt);
     const r = this.racer, spinning = this.spin > 0, g = track.gravity;
     const steer = spinning ? 0 : c.steer;
     this.steer += (steer - this.steer) * Math.min(1, dt * 10);
@@ -76,13 +78,13 @@ export class Kart {
     // しっぽに火：速いが、右へ左へふらつく
     if (this.burn > 0) { max *= 1.2; this.speed += Math.max(0, max - this.speed) * 2.5 * dt; this.h += Math.sin(this.burn * 9) * 1.9 * dt; }
     if (this.glide) max *= 1.1;
-    if (this.boost > 0) max *= 1.34;
+    if (this.boost > 0 || this.rail) max *= 1.34;
     else if (this.offroad && this.grounded) max *= 0.55;
     if (this.wet && this.boost <= 0) max *= 0.7;
 
     if (spinning) this.speed *= Math.exp(-2.6 * dt);
     else if (c.brake > 0) this.speed = Math.max(-8, this.speed - (this.speed > 0 ? 38 : 14) * dt);
-    else if (this.boost > 0) this.speed += Math.max(0, max - this.speed) * 5 * dt;
+    else if (this.boost > 0 || this.rail) this.speed += Math.max(0, max - this.speed) * 5 * dt;
     else if (c.throttle > 0) {
       if (this.speed < max) this.speed += (9 + r.accel * 2.2) * (this.nori > 0 ? 1.6 : 1) * (1.12 - Math.max(0, this.speed) / max) * dt;
     } else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 9 * dt);
@@ -93,11 +95,12 @@ export class Kart {
     this.prevDrift = c.drift;
     if (pressed && !spinning) {
       if (this.glide) this.diving = true;
+      else if (this.rail) { this.vy = 7.5; this.grounded = this.rail = this.tricked = false; this.launched = true; this.railOff = 0.9; emit('hop'); }
       else if (this.grounded) { this.vy = 3.6 * g + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
       else if (this.launched && !this.tricked) { this.tricked = true; emit('trick'); }
     }
     if (!c.drift) this.diving = false;
-    if (c.drift && !this.drift && this.grounded && Math.abs(c.steer) > 0.25 && this.speed > 13 && !spinning) {
+    if (c.drift && !this.drift && this.grounded && !this.rail && Math.abs(c.steer) > 0.25 && this.speed > 13 && !spinning) {
       this.drift = Math.sign(c.steer); this.charge = 0;
     }
     if (this.drift) {
@@ -120,7 +123,7 @@ export class Kart {
     this.x += (Math.sin(mh) * this.speed + this.kx) * dt;
     this.z += (Math.cos(mh) * this.speed + this.kz) * dt;
     // 横風。宙に浮いていると強く流される
-    const gust = this.wind * (this.grounded ? 1 : this.glide ? 1.2 : 1.7) * dt;
+    const gust = (this.rail ? 0 : this.wind) * (this.grounded ? 1 : this.glide ? 1.2 : 1.7) * dt;
     this.x -= this.proj.tz * gust; this.z += this.proj.tx * gust;
     if (this.belt) { this.x += this.proj.tx * this.belt * dt; this.z += this.proj.tz * this.belt * dt; }
     let whirl = false;
@@ -159,13 +162,23 @@ export class Kart {
       }
       p = track.project(this.x, this.z, p.i);
     }
+    // レール：近くを通ると飛び乗り、曲がりに合わせて自動で進む
+    const slide = !this.glide && !spinning && this.railOff <= 0 && this.speed > 9 && this.y - p.y < 1.1
+      ? track.slides.find((z) => p.s > z.s0 && p.s < z.s1 && Math.abs(p.d - track.slideD(z, p.s)) < (this.rail ? 2 : 1.25)) : undefined;
+    if (slide) {
+      const a = track.at(p.s, track.slideD(slide, p.s)), b = track.at(p.s + 1.5, track.slideD(slide, p.s + 1.5)), q = Math.min(1, dt * 16);
+      this.x += (a.x - this.x) * q; this.z += (a.z - this.z) * q; this.h += angleDiff(Math.atan2(b.x - a.x, b.z - a.z), this.h) * Math.min(1, dt * 20);
+      this.slip = 0; this.drift = 0; this.charge = 0; p = track.project(this.x, this.z, p.i);
+      if (!this.rail) emit('grind');
+    } else if (this.rail) this.boost = Math.max(this.boost, 0.7);
+    this.rail = !!slide;
     this.proj = p;
     let ds = p.s - oldS;
     if (ds > track.length / 2) ds -= track.length; else if (ds < -track.length / 2) ds += track.length;
     this.dist += ds;
 
     // 上下動
-    const ground = p.y + track.rampHeight(p.s, p.d);
+    const ground = p.y + track.rampHeight(p.s, p.d) + (slide ? RAIL_H : 0);
     const float = !this.glide && track.floats.some((z) => track.inZone(z, p.s, p.d));
     if (float && !this.float) { this.grounded = false; this.launched = true; this.tricked = false; this.drift = 0; this.charge = 0; emit('float'); }
     this.float = float;

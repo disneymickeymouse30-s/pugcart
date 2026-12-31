@@ -15,6 +15,9 @@ import { neon, NEON_TEXT } from './scene-neon';
 import { dosei } from './scene-dosei';
 import { hole } from './scene-hole';
 import { station } from './scene-station';
+import { metro, METRO_TEXT } from './scene-metro';
+import { roden, RODEN_TEXT } from './scene-roden';
+import { yako } from './scene-yako';
 import { addSky } from './sky';
 import { kazan } from './scene-kazan';
 import { obake } from './scene-obake';
@@ -30,7 +33,7 @@ import { THEMES } from './themes';
 import { ROAD_HALF, WALL_D, type Track, type Zone } from './track';
 
 /** 看板に使う全文字（字体の先読み用） */
-export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + SAKURA_TEXT + NEON_TEXT + COURSES.map((c) => c.gate + c.name).join('');
+export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + MOCHI_TEXT + HANABI_TEXT + SAKURA_TEXT + NEON_TEXT + RODEN_TEXT + METRO_TEXT + COURSES.map((c) => c.gate + c.name).join('');
 export const DISPLAY = '"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -48,7 +51,7 @@ export interface Ctx {
 }
 
 export function buildWorld(track: Track): World {
-  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo', clouds = track.course.id === 'raiun', river = track.course.id === 'hanabi', space = !!track.course.space;
+  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo' || track.course.id === 'metro', clouds = track.course.id === 'raiun', river = track.course.id === 'hanabi', space = !!track.course.space, port = track.course.id === 'roden', metroHall = track.course.id === 'metro', gorge = track.course.id === 'yako', deck = space || gorge;
   const scene = new THREE.Scene(), updates: ((t: number) => void)[] = [];
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -62,7 +65,7 @@ export function buildWorld(track: Track): World {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       sun: { value: T.sunDir.clone().normalize() }, a0: { value: c3(T.sky[0]) }, a1: { value: c3(T.sky[1]) }, a2: { value: c3(T.sky[2]) }, a3: { value: c3(T.sky[3]) },
-      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: space ? 2 : roof || moon || river || ['hotaru', 'obake', 'aurora', 'neon'].includes(track.course.id) ? 1 : 0 },
+      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: space ? 2 : roof || moon || river || ['hotaru', 'obake', 'aurora', 'neon', 'yako'].includes(track.course.id) ? 1 : 0 },
     },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; uniform vec3 sun, a0, a1, a2, a3, band, halo; uniform float disc, stars;
@@ -111,6 +114,10 @@ export function buildWorld(track: Track): World {
     if (sea) y += (-6 - y) * THREE.MathUtils.smoothstep(x, 4, 40) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 34);
     // 花火大橋：道は水に浮かぶ土手の上
     if (river) y += (WATER_Y - 5 - y) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 27);
+    // 港町：北のはずれは海
+    if (port) y += (-7 - y) * THREE.MathUtils.smoothstep(-z, 176, 222) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 36);
+    // 鉄橋：道のずっと下に谷底
+    if (gorge) y -= 27 - Math.max(0, d - 60) * 0.12;
     // 谷：道から離れると、段のある岩壁になる
     if (canyon) { const w = Math.max(0, Math.min(6, (d - 30 + Math.sin(x * 0.07 + z * 0.05) * 5) / 7)), f = w % 1; y += (Math.floor(w) + THREE.MathUtils.smoothstep(f, 0.55, 1)) * 5; }
     // 雲海：もこもこの起伏
@@ -144,7 +151,7 @@ export function buildWorld(track: Track): World {
   ground.computeVertexNormals();
   // 工場の床は2色のタイル
   const tiles = factory ? canvasTex(256, 256, (g) => {
-    g.fillStyle = T.ground[0]; g.fillRect(0, 0, 256, 256); g.fillStyle = '#9fd8cf'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
+    g.fillStyle = T.ground[0]; g.fillRect(0, 0, 256, 256); g.fillStyle = metroHall ? '#e2cfa6' : '#9fd8cf'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
     g.strokeStyle = '#ffffffaa'; g.lineWidth = 5; for (const v of [0, 128, 256]) { g.beginPath(); g.moveTo(v, 0); g.lineTo(v, 256); g.moveTo(0, v); g.lineTo(256, v); g.stroke(); }
   }) : null;
   if (tiles) { tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(size / 13, size / 13); }
@@ -176,7 +183,7 @@ export function buildWorld(track: Track): World {
   addStrip(strip(-ROAD_HALF, ROAD_HALF, 0, 0, (s) => (town(s) ? '#b98a78' : T.road)), roadTex);
   for (const x of [-1, 1]) {
     addStrip(strip(x * ROAD_HALF, x * (WALL_D + 1), 0.02, 0.02, (s) => (town(s) ? (Math.floor(s / 3) % 2 ? '#d9b48c' : '#cda47c') : T.shoulder)));
-    if (space) { addStrip(strip(x * (WALL_D + 1), x * (WALL_D + 3), 0.02, 0.02, () => T.skirt)); addStrip(strip(x * (WALL_D + 3), x * (WALL_D + 2.99), 0.02, -1.5, () => T.rail[1])); addStrip(strip(x * (WALL_D + 3), 0, -1.5, -2.6, () => T.skirt)); }
+    if (deck) { addStrip(strip(x * (WALL_D + 1), x * (WALL_D + 3), 0.02, 0.02, () => T.skirt)); addStrip(strip(x * (WALL_D + 3), x * (WALL_D + 2.99), 0.02, -1.5, () => T.rail[1])); addStrip(strip(x * (WALL_D + 3), 0, -1.5, -2.6, () => T.skirt)); }
     else if (roof) addStrip(strip(x * (WALL_D + 1), x * (WALL_D + 5), 0.02, 0.02, () => T.skirt));
     else addStrip(strip(x * (WALL_D + 1), x * (WALL_D + 9), 0.02, -1.6, (s) => (town(s) ? '#b08a6a' : T.skirt)));
   }
@@ -196,7 +203,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi, sakura, obake, kazan, himawari, aurora, neon, station, dosei, hole })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun, mochi, hitsuji, hanabi, sakura, obake, kazan, himawari, aurora, neon, station, dosei, hole, roden, metro, yako })[track.course.id](ctx);
   addSky(ctx);
 
   // ── スタートゲート ──
@@ -343,7 +350,7 @@ export function buildWorld(track: Track): World {
   // ── 遠くの山（屋上では遠いビル群） ──
   const hills = new Builder();
   for (let i = 0; i < 34; i++) { const a = i / 34 * Math.PI * 2, d = 360 + (i % 3) * 30, h = (45 + rnd() * 60) * (sea && Math.cos(a) > -0.3 ? 0.28 : 1); hills.add(roof ? G.box : G.ball, T.hills[i % 2], { p: [cx + Math.cos(a) * d, -12, cz + Math.sin(a) * d], s: [52 + rnd() * 30, h, 46] }); }
-  const hm = hills.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), false); if (!space) scene.add(hm);
+  const hm = hills.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), false); if (!space && !metroHall) scene.add(hm);
 
   const main = b.mesh(matte); main.frustumCulled = false; scene.add(main); scene.add(lit.mesh(glow, false));
   return { scene, sun, light: T.light, update(t) { for (const f of updates) f(t); } };

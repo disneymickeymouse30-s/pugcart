@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Builder, matte } from './build';
-import { SWING, GLIDE_H, GLIDE_RAMP, RING_R, THERMAL_W, WALL_D } from './track';
-import type { Ctx } from './world';
+import { POSTS, SWING, GLIDE_H, GLIDE_RAMP, RING_R, THERMAL_W, WALL_D } from './track';
+import { canvasTex, type Ctx } from './world';
 
 const HALO = new THREE.MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
 
@@ -39,6 +39,21 @@ export function addSky({ track, scene, b, lit, onUpdate }: Ctx) {
       fragmentShader: `uniform float t, k; varying vec2 u; void main(){ float r = length(u), a = atan(u.y, u.x); float s = .5 + .5*sin(a*3. + r*13. + t*5.); vec3 c = mix(vec3(1., .72, .3), vec3(.75, .3, 1.), smoothstep(k, 1., r)); c = mix(c, vec3(.35, 1., .95), smoothstep(.9, .93, r)); float o = mix(.35 + .6*s, 1., smoothstep(.9, .93, r)); float q = smoothstep(k + .03, k - .03, r); gl_FragColor = vec4(mix(c, vec3(.01, 0., .03), q), max(o * smoothstep(1., .98, r), q)); }` }));
     const ball = new THREE.Mesh(new THREE.SphereGeometry(h.r * 0.8, 24, 16), new THREE.MeshBasicMaterial({ color: '#05020c' })), glowRing = new THREE.Mesh(new THREE.TorusGeometry(h.r * 0.98, 0.13, 8, 36), new THREE.MeshBasicMaterial({ color: '#ffc46a' })), p = track.at(h.s), a = track.at(h.s - 3), z = track.at(h.s + 3);
     swirl.position.y = 0.12; ball.position.y = glowRing.position.y = h.r * 0.95; g.add(swirl, ball, glowRing); g.rotation.order = 'YXZ'; g.rotation.set(-Math.atan2(z.y - a.y, 6), p.h, 0); g.position.set(h.x, h.y, h.z); scene.add(g); onUpdate((t) => { time.value = t; glowRing.rotation.set(Math.PI / 2 + Math.sin(t * 1.4) * 0.5, Math.cos(t * 1.1) * 0.5, 0); });
+  }
+  // 飛び乗れるレール：枕木つきの光る2本のレールと、乗り口の矢印
+  for (const z of track.slides) {
+    const len = z.s1 - z.s0, n = Math.round(len / 1.6);
+    for (let i = 0; i < n; i++) {
+      const s = z.s0 + len * (i + 0.5) / n, d = track.slideD(z, s), p = track.at(s, d), q = track.at(s + 0.8, track.slideD(z, s + 0.8)), h = Math.atan2(q.x - p.x, q.z - p.z), up = -Math.atan2(q.y - p.y, 0.8);
+      for (const o of [b, lit]) o.origin(p.x, p.y, p.z, h); b.box('#6a4a3c', [0, 0.09, 0], [2.5, 0.14, 0.5], [up, 0, 0]); for (const x of [-0.75, 0.75]) lit.box(i % 6 < 3 ? '#ffe08a' : '#ffc24a', [x, 0.26, 0], [0.2, 0.24, len / n + 0.12], [up, 0, 0]);
+    }
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, map: canvasTex(128, 256, (g) => { g.strokeStyle = '#ffe08a'; g.lineWidth = 24; g.lineJoin = 'round'; for (const y of [60, 140, 220]) { g.beginPath(); g.moveTo(18, y + 26); g.lineTo(64, y - 22); g.lineTo(110, y + 26); g.stroke(); } }) });
+    const p = track.at(z.s0 - 5, z.ds[0]), a = track.at(z.s0 - 9), e = track.at(z.s0 - 1), m = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 8).rotateX(-Math.PI / 2).rotateY(Math.PI), mat); m.rotation.order = 'YXZ'; m.rotation.set(-Math.atan2(e.y - a.y, 8), p.h, 0); m.position.set(p.x, p.y + 0.12, p.z); scene.add(m); onUpdate((t) => { mat.opacity = 0.6 + Math.sin(t * 8) * 0.35; });
+  }
+  // 自動改札：柱と、頭上のアーチ（扉と表示灯は動くので main.ts で描く）
+  for (const w of track.wickets) {
+    const p = track.at(w); b.origin(p.x, p.y, p.z, p.h); for (const d of [-WALL_D - 0.6, ...POSTS, WALL_D + 0.6]) b.box('#e8ecf4', [d, 0.8, 0], [0.7, 1.6, 4.4]).box('#3fb8a8', [d, 1.66, 0], [0.74, 0.14, 4.4]);
+    for (const x of [-1, 1]) b.box('#6a7088', [x * (WALL_D + 1.6), 4, 0], [0.8, 8.2, 0.8]); b.box('#6a7088', [0, 7.8, 0], [WALL_D * 2 + 4, 0.7, 1]).box('#ffd23d', [0, 0.03, -3.4], [WALL_D * 2, 0.06, 0.5]);
   }
   // 上昇気流：光のすじが立ちのぼる
   for (const z of track.thermals) {

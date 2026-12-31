@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { CAR_GAP, BOLT_R, BOLT_WARN, SPIT, SWING, TAIL, TAIL_W, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { DRAFT, POSTS, TICKET_R, TRAM_L, TRAM_V, TRAM_W, CAR_GAP, BOLT_R, BOLT_WARN, SPIT, SWING, TAIL, TAIL_W, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -10,7 +10,7 @@ export const LIGHTS = 5;
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring' | 'comet' | 'swing' | 'swallow'; kart: Kart }
+  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring' | 'comet' | 'swing' | 'swallow' | 'draft' | 'tram' | 'ticket' | 'pass' | 'stopped'; kart: Kart }
   | { type: 'bounce' | 'splat' | 'thunder' | 'alarm'; x: number; y: number; z: number };
 
 export interface Shot {
@@ -26,6 +26,8 @@ export class Race {
   karts: Kart[]; shots: Shot[] = []; bags: Bag[] = [];
   /** ほたる。off は戻ってくるまでの秒数 */
   orbs: { x: number; y: number; z: number; off: number }[];
+  /** 切符。off は戻ってくるまでの秒数 */
+  tickets: { x: number; y: number; z: number; off: number }[];
   /** 難易度によるCPUの速さの補正 */
   levelPace = 0;
   time = 0; countdown = 3.6; order: Kart[];
@@ -34,6 +36,7 @@ export class Race {
   /** player < 0 なら全員CPU（タイトル画面のデモ用） */
   constructor(readonly track: Track, readonly player: number, readonly emit: (e: RaceEvent) => void, readonly rand = Math.random, skills?: number[]) {
     this.orbs = track.orbs.map(({ x, y, z }) => ({ x, y, z, off: 0 }));
+    this.tickets = track.tickets.map(({ x, y, z }) => ({ x, y, z, off: 0 }));
     this.karts = RACERS.map((r, i) => new Kart(r, i));
     // プレイヤーは最後尾寄りからスタート
     const grid = this.karts.filter((k) => k.index !== player).sort(() => rand() - 0.5);
@@ -76,7 +79,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky(); this.rideComets(); this.hitHoles(dt);
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky(); this.rideComets(); this.hitHoles(dt); this.hitTrams(dt); this.hitWickets(dt);
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -229,6 +232,50 @@ export class Race {
         k.x = p.x; k.z = p.z; k.y = p.y + 3; k.h += p.h - a.h; k.dist -= SPIT; k.proj = T.project(p.x, p.z);
         k.vy = 5; k.grounded = false; k.launched = true; k.tricked = false; k.speed = Math.min(k.speed, 12); k.boost = 0; k.drift = 0; k.charge = 0;
       } else if (q >= h.r && q < h.r + SWING && k.fluff <= 0 && k.immune <= 0 && k.speed > 15) { k.fluff = 1; k.boost = Math.max(k.boost, 1.15); this.emit({ type: 'swing', kart: k }); }
+    }
+  }
+
+  /** 路面電車：真うしろは追い風。ぶつかると押しもどされ、横からは押しのけられる */
+  private hitTrams(dt: number) {
+    const T = this.track, half = T.length / 2;
+    if (T.trams.length) for (const k of this.karts) {
+      let wind = false;
+      for (const c of T.trams) {
+        const off = T.wrapS(k.proj.s - T.tramAt(c, this.time) + half) - half, dd = k.proj.d - c.d, up = k.y - k.proj.y, len = TRAM_L + 1.2;
+        if (off < -len && off > -TRAM_L - DRAFT && Math.abs(dd) < 2.2 && up < 3 && k.spin <= 0) wind = true;
+        if (Math.abs(off) > len || Math.abs(dd) > TRAM_W || up > 3.6) continue;
+        const rear = off < -TRAM_L + 1.6, front = off > TRAM_L - 1.6;
+        if ((rear || front) && Math.abs(dd) < TRAM_W - 0.5) {
+          const m = rear ? -len - off : len - off; k.x += k.proj.tx * m; k.z += k.proj.tz * m; k.dist += m;
+          if (rear) { k.speed = Math.min(k.speed, TRAM_V * 0.5); k.boost = 0; k.drift = 0; k.charge = 0; k.draft = -1; const s = dd > 0 ? 1 : c.d < 0 ? 1 : -1; k.kx -= k.proj.tz * s * 4; k.kz += k.proj.tx * s * 4; }
+          else k.speed = Math.max(k.speed, TRAM_V + 4);
+          if (k.fluff <= 0) { k.fluff = 1.2; this.emit({ type: 'tram', kart: k }); }
+        } else { const s = dd > 0 ? 1 : -1, m = s * TRAM_W - dd; k.x -= k.proj.tz * m; k.z += k.proj.tx * m; k.kx = -k.proj.tz * s * 3; k.kz = k.proj.tx * s * 3; }
+        k.proj = T.project(k.x, k.z, k.proj.i);
+      }
+      k.draft = wind ? k.draft + dt : Math.min(0, k.draft + dt);
+      if (k.draft > 0.35) { k.draft = -1.4; k.boost = Math.max(k.boost, 1.3); this.emit({ type: 'draft', kart: k }); }
+    }
+  }
+
+  /** 切符と自動改札 */
+  private hitWickets(dt: number) {
+    const T = this.track;
+    for (const o of this.tickets) {
+      if (o.off > 0) { o.off -= dt; continue; }
+      const k = this.karts.find((q) => !q.ticket && !q.finish && Math.hypot(q.x - o.x, q.z - o.z) < TICKET_R && q.y < o.y + 3);
+      if (k) { o.off = 1.4; k.ticket = true; this.emit({ type: 'ticket', kart: k }); }
+    }
+    for (const s of T.wickets) for (const k of this.karts) {
+      const off = T.wrapS(k.proj.s - s + 10) - 10;
+      if (Math.abs(off) > 9 || k.y - k.proj.y > 4) continue;
+      // 柱にかからないよう、通り道のまんなかへ寄せる
+      const post = POSTS.find((d) => Math.abs(k.proj.d - d) < 1.5);
+      if (post !== undefined) { const m = (k.proj.d < post ? -1 : 1) * 9 * dt; k.x -= k.proj.tz * m; k.z += k.proj.tx * m; }
+      if (off < 0 || off > 2 || k.gated > 0) continue;
+      k.gated = 1.5;
+      if (k.ticket) { k.ticket = false; k.boost = Math.max(k.boost, 1.5); this.emit({ type: 'pass', kart: k }); }
+      else { k.speed *= 0.35; k.boost = 0; k.drift = 0; k.charge = 0; this.emit({ type: 'stopped', kart: k }); }
     }
   }
 
@@ -436,6 +483,19 @@ export class Race {
       const ahead = T.wrapS(q.s - k.proj.s); if (ahead > 44) continue;
       const side = q.d ? -Math.sign(q.d) : lane < 0 ? -1 : 1, brave = (k.index * 5 + i * 3) % 8;
       lane = q.d + side * (q.r + (brave === 0 ? 0.2 : brave < 5 ? 1.7 : SWING + 1.6));
+    }
+    // 切符：持っていなければ拾いに行く（ときどき忘れる）
+    if (!k.ticket) for (const q of T.tickets) {
+      const ahead = T.wrapS(q.s - k.proj.s);
+      if (ahead < 42 && (k.index * 3 + k.lapsDone + Math.floor(q.s)) % 6) { lane = T.tickets.filter((o, i) => Math.abs(o.s - q.s) < 1 && this.tickets[i].off < 0.7).sort((a, z) => Math.abs(a.d - k.proj.d) - Math.abs(z.d - k.proj.d))[0]?.d ?? lane; break; }
+    }
+    // レール：ねらう犬は場所ごとに変わる
+    for (const [i, z] of T.slides.entries()) if ((k.index + i) % 3 && k.railOff <= 0 && T.wrapS(z.s0 - k.proj.s) < 38) lane = z.ds[0];
+    // 路面電車：うしろで追い風を受けてから、横へ抜ける
+    for (const [i, q] of T.trams.entries()) {
+      const ahead = T.wrapS(T.tramAt(q, this.time) + TRAM_L + 2 - k.proj.s);
+      if (ahead > 70) continue;
+      lane = (k.index + i + k.lapsDone) % 2 && ahead > TRAM_L * 2 + 17 && k.draft >= 0 && k.boost <= 0 ? q.d : Math.max(lane, q.d + TRAM_W + 2.2);
     }
     // からくり門：着くころに開いている側へ
     for (const g of T.gates) {
