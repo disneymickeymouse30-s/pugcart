@@ -1,14 +1,17 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { BOLT_R, BOLT_WARN, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
+/** 加速に必要なほたるの数 */
+export const LIGHTS = 5;
 
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'bounce' | 'splat'; x: number; y: number; z: number };
+  | { type: 'light' | 'shine'; kart: Kart }
+  | { type: 'bounce' | 'splat' | 'thunder'; x: number; y: number; z: number };
 
 export interface Shot {
   id: number; kind: 'mud' | 'ball'; owner: Kart;
@@ -21,6 +24,8 @@ interface Brain { lane: number; laneT: number; itemT: number; skill: number }
 /** 描画や音に依存しないレースの進行 */
 export class Race {
   karts: Kart[]; shots: Shot[] = []; bags: Bag[] = [];
+  /** ほたる。off は戻ってくるまでの秒数 */
+  orbs: { x: number; y: number; z: number; off: number }[];
   /** 難易度によるCPUの速さの補正 */
   levelPace = 0;
   time = 0; countdown = 3.6; order: Kart[];
@@ -28,6 +33,7 @@ export class Race {
 
   /** player < 0 なら全員CPU（タイトル画面のデモ用） */
   constructor(readonly track: Track, readonly player: number, readonly emit: (e: RaceEvent) => void, readonly rand = Math.random, skills?: number[]) {
+    this.orbs = track.orbs.map(({ x, y, z }) => ({ x, y, z, off: 0 }));
     this.karts = RACERS.map((r, i) => new Kart(r, i));
     // プレイヤーは最後尾寄りからスタート
     const grid = this.karts.filter((k) => k.index !== player).sort(() => rand() - 0.5);
@@ -70,7 +76,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors();
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt);
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -144,6 +150,33 @@ export class Race {
         const shielded = k.shield > 0;
         if (k.hit(1.15)) { k.speed *= 0.5; this.emit({ type: 'hit', kart: k }); }
         else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
+  private strike(dt: number) {
+    for (const b of this.track.bolts) {
+      // この1コマの間に落ちたか
+      if (this.track.boltIn(b, this.time) <= this.track.boltIn(b, this.time - dt)) continue;
+      this.emit({ type: 'thunder', x: b.x, y: b.y, z: b.z });
+      for (const k of this.karts) {
+        if (Math.hypot(k.x - b.x, k.z - b.z) > BOLT_R) continue;
+        const shielded = k.shield > 0;
+        if (k.hit(1.15)) this.emit({ type: 'hit', kart: k });
+        else if (shielded) this.emit({ type: 'blocked', kart: k });
+      }
+    }
+  }
+
+  private updateOrbs(dt: number) {
+    for (const o of this.orbs) {
+      if (o.off > 0) { o.off -= dt; continue; }
+      for (const k of this.karts) {
+        if (k.finish || Math.hypot(k.x - o.x, k.z - o.z) > 1.9 || k.y > o.y + 3) continue;
+        o.off = 5; k.lights++;
+        if (k.lights >= LIGHTS) { k.lights = 0; k.boost = Math.max(k.boost, 1.3); this.emit({ type: 'shine', kart: k }); }
+        else this.emit({ type: 'light', kart: k });
+        break;
       }
     }
   }
@@ -232,6 +265,16 @@ export class Race {
       if (ahead > 50) continue;
       const d = T.rockD(r, this.time + ahead / Math.max(10, k.speed));
       if (Math.abs(d - lane) < 4.5) lane = d > 0 ? d - 5.5 : d + 5.5;
+    }
+    for (const w of T.whirls) {
+      if (T.wrapS(w.s - k.proj.s) < 45 && Math.abs(lane - w.d) < w.r) lane = w.d > 0 ? w.d - w.r - 0.6 : w.d + w.r + 0.6;
+    }
+    // 落雷：着くころに落ちそうな場所をよける
+    for (const q of T.bolts) {
+      const ahead = T.wrapS(q.s - k.proj.s);
+      if (ahead > 45 || Math.abs(lane - q.d) > BOLT_R + 1) continue;
+      const left = T.boltIn(q, this.time), eta = ahead / Math.max(10, k.speed);
+      if (left < BOLT_WARN + 0.3 && Math.abs(left - eta) < 0.5) lane = q.d > 0 ? q.d - BOLT_R - 2 : q.d + BOLT_R + 2;
     }
     // からくり門：着くころに開いている側へ
     for (const g of T.gates) {

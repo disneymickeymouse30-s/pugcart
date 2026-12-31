@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { Builder, bone, G, glow, matte } from './build';
 import { COURSES } from './courses';
 import { okujo, OKUJO_TEXT } from './scene-okujo';
+import { raiun } from './scene-raiun';
 import { SHOP_TEXT, shotengai } from './scene-shotengai';
 import { getsumen } from './scene-getsumen';
 import { kaseki } from './scene-kaseki';
+import { hotaru } from './scene-hotaru';
+import { kaitei } from './scene-kaitei';
 import { kojo, KOJO_TEXT } from './scene-kojo';
 import { momiji } from './scene-momiji';
 import { norihama } from './scene-norihama';
@@ -32,7 +35,7 @@ export interface Ctx {
 }
 
 export function buildWorld(track: Track): World {
-  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo';
+  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo', clouds = track.course.id === 'raiun';
   const scene = new THREE.Scene(), updates: ((t: number) => void)[] = [];
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -46,7 +49,7 @@ export function buildWorld(track: Track): World {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       sun: { value: T.sunDir.clone().normalize() }, a0: { value: c3(T.sky[0]) }, a1: { value: c3(T.sky[1]) }, a2: { value: c3(T.sky[2]) }, a3: { value: c3(T.sky[3]) },
-      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon ? 1 : 0 },
+      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon || track.course.id === 'hotaru' ? 1 : 0 },
     },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; uniform vec3 sun, a0, a1, a2, a3, band, halo; uniform float disc, stars;
@@ -94,6 +97,8 @@ export function buildWorld(track: Track): World {
     if (sea) y += (-6 - y) * THREE.MathUtils.smoothstep(x, 4, 40) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 34);
     // 谷：道から離れると、段のある岩壁になる
     if (canyon) { const w = Math.max(0, Math.min(6, (d - 30 + Math.sin(x * 0.07 + z * 0.05) * 5) / 7)), f = w % 1; y += (Math.floor(w) + THREE.MathUtils.smoothstep(f, 0.55, 1)) * 5; }
+    // 雲海：もこもこの起伏
+    if (clouds) y += (Math.abs(Math.sin(x * 0.11 + Math.sin(z * 0.06))) + Math.abs(Math.sin(z * 0.13 + 1)) - 1) * 3.4 * THREE.MathUtils.smoothstep(d, WALL_D + 7, 34);
     for (const c of craters) {
       const q = Math.hypot(x - c.x, z - c.z) / c.r; if (q > 1.5) continue;
       const bowl = q < 1 ? q * q * 1.35 - 1 : 0.35 * (1.5 - q) / 0.5; y += bowl * c.r * 0.24 * THREE.MathUtils.smoothstep(d, WALL_D + 7, 32);
@@ -174,7 +179,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen, hotaru, kaitei, raiun })[track.course.id](ctx);
 
   // ── スタートゲート ──
   const st = track.at(0); b.origin(st.x, st.y, st.z, st.h);
@@ -289,6 +294,20 @@ export function buildWorld(track: Track): World {
     for (const x of [-1, 1]) for (const z of [-2.2, 2.2]) b.box('#ffc94a', [x * 6.3, 0.02, z], [2, 0.05, 0.4]);
   }
 
+  // ── うず潮 ──
+  if (track.whirls.length) {
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(256, 256, (g) => {
+      const f = g.createRadialGradient(128, 128, 4, 128, 128, 126); f.addColorStop(0, '#0d4a78'); f.addColorStop(0.55, '#2b86b8cc'); f.addColorStop(1, '#5fc4dc00'); g.fillStyle = f; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = '#e8ffff'; g.lineCap = 'round';
+      for (let a = 0; a < 5; a++) for (let i = 0; i < 26; i++) { const q = i / 26, w = (k: number) => { const u = a * 1.257 + k * 3.4; return [128 + Math.cos(u) * (14 + k * 104), 128 + Math.sin(u) * (14 + k * 104)] as const; }; g.globalAlpha = 0.9 * (1 - q); g.lineWidth = 9 - q * 5; g.beginPath(); g.moveTo(...w(q)); g.lineTo(...w(q + 0.045)); g.stroke(); }
+    }) });
+    for (const w of track.whirls) {
+      const q = track.at(w.s + 2), q0 = track.at(w.s - 2), g = new THREE.Group(), m = new THREE.Mesh(new THREE.PlaneGeometry(w.r * 2.2, w.r * 2.2).rotateX(-Math.PI / 2), mat);
+      g.rotation.order = 'YXZ'; g.rotation.set(-Math.atan2(q.y - q0.y, 4), track.at(w.s).h, 0); g.position.set(w.x, w.y + 0.1, w.z); g.add(m); scene.add(g); updates.push((t) => { m.rotation.y = t * 3.2; });
+      for (let i = 0; i < 3; i++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(w.r, 0.09, 6, 30).rotateX(Math.PI / 2), RING); scene.add(ring); updates.push((t) => { const k = (t * 0.7 + i / 3) % 1; ring.position.set(w.x, w.y + 0.2 + k * 0.5, w.z); ring.scale.setScalar(1.02 - k * 0.8); }); }
+    }
+  }
+
   // ── 換気口 ──
   const ventMat = new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g) => {
     g.fillStyle = '#6ff0dc'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#17324a'; g.fillRect(8, 8, 112, 112);
@@ -311,3 +330,4 @@ export function buildWorld(track: Track): World {
   const main = b.mesh(matte); main.frustumCulled = false; scene.add(main); scene.add(lit.mesh(glow, false));
   return { scene, sun, light: T.light, update(t) { for (const f of updates) f(t); } };
 }
+const RING = new THREE.MeshBasicMaterial({ color: '#eaffff', transparent: true, opacity: 0.5, depthWrite: false });

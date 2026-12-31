@@ -128,6 +128,15 @@ export function makeDoor(w: number, h: number): THREE.Mesh {
   return b.mesh(matte);
 }
 
+/** 落雷の目印（足もとの円）と稲妻 */
+export function makeBolt(r: number): { root: THREE.Group; mark: THREE.Mesh; bolt: THREE.Mesh } {
+  const root = new THREE.Group(), mark = new THREE.Mesh(new THREE.CircleGeometry(r, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.85, depthWrite: false }));
+  mark.position.y = 0.12; const rim = new THREE.Mesh(new THREE.RingGeometry(r * 0.86, r, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffc94a', transparent: true, opacity: 0.75, depthWrite: false })); rim.position.y = 0.1;
+  const b = new Builder(true); let x = 0, z = 0;
+  for (let i = 0; i < 9; i++) { const nx = i === 8 ? 0 : (i % 2 ? 1 : -1) * (0.7 + (i * 37 % 10) / 10), dx = nx - x; b.box('#fffbe0', [x + dx / 2, 30 - i * 3.4, z], [0.55, Math.hypot(3.4, dx) + 0.3, 0.55], [0, 0, Math.atan2(dx, 3.4)]).box('#ffd83d', [x + dx / 2, 30 - i * 3.4, z - 0.1], [1, Math.hypot(3.4, dx), 0.3], [0, 0, Math.atan2(dx, 3.4)]); x = nx; }
+  const bolt = b.mesh(glow, false); bolt.frustumCulled = false; root.add(rim, mark, bolt); return { root, mark, bolt };
+}
+
 export function makeKart(r: Racer): KartModel {
   const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const k = r.look, b = new Builder();

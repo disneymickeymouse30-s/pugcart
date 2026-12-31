@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeBag, makeDoor, makeKart, makeRock, makeShot, dogHead, type KartModel } from './models';
+import { makeBag, makeBolt, makeDoor, makeKart, makeRock, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
-import { HOWL_RADIUS, LAPS, Race, type RaceEvent } from './race';
+import { HOWL_RADIUS, LAPS, LIGHTS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
-import { DOOR_H, DOOR_W, ROCK_R, Track } from './track';
+import { BOLT_R, BOLT_WARN, DOOR_H, DOOR_W, ROCK_R, Track } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { buildWorld, signText, type World } from './world';
 
@@ -45,6 +45,10 @@ async function boot() {
   const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); actors.add(m.root); return m; });
   const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
   const rockProto = makeRock(ROCK_R), doorProto = makeDoor(DOOR_W, DOOR_H);
+  // ほたる（道にいるものと、自分のカートのまわりを回る集めた分）
+  const flies = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: '#e9ff8a' }), 64), glows = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: '#c8ff5a', transparent: true, opacity: 0.26, depthWrite: false }), 64);
+  for (const m of [flies, glows]) { m.frustumCulled = false; m.count = 0; actors.add(m); }
+  const flyM = new THREE.Matrix4();
   const shotMeshes = new Map<number, THREE.Mesh>();
   const howlRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3dc', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   howlRing.visible = false; actors.add(howlRing); let howlT = 0;
@@ -65,15 +69,16 @@ async function boot() {
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
     rockMeshes = track.rocks.map((r) => { const m = rockProto.clone(); m.rotation.order = 'YXZ'; m.rotation.y = track.at(r.s).h; actors.add(m); return m; });
     doorMeshes = track.gates.map((g) => { const m = doorProto.clone(); m.rotation.y = track.at(g.s).h; actors.add(m); return m; });
+    bolts = track.bolts.map((q) => { const m = makeBolt(BOLT_R); m.root.position.set(q.x, q.y, q.z); m.root.rotation.y = track.at(q.s).h; actors.add(m.root); return m; });
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
   };
@@ -120,6 +125,9 @@ async function boot() {
       if (e.type === 'land' || e.type === 'wall') burst(k.x, k.y + 0.3, k.z, ['#e8cfa8'], 8, 0.5, 2.5);
       if (e.type === 'puddle') burst(k.x, k.y + 0.4, k.z, ['#c9f0fa', '#7fc4dc', '#ffffff'], 16, 0.4, 5);
       if (e.type === 'ice') burst(k.x, k.y + 0.3, k.z, ['#ffffff', '#bfe9ff'], 12, 0.3, 4);
+      if (e.type === 'light') burst(k.x, k.y + 1.2, k.z, ['#e9ff8a', '#fffbe0'], 6, 0.25, 2);
+      if (e.type === 'shine') burst(k.x, k.y + 1, k.z, ['#e9ff8a', '#fffbe0', '#8fe86a'], 24, 0.4, 6);
+      if (e.type === 'whirl') burst(k.x, k.y + 0.4, k.z, ['#ffffff', '#bff4ff'], 12, 0.35, 4);
       if (e.type === 'vent') burst(k.x, k.y + 0.4, k.z, ['#6ff0dc', '#ffffff'], 14, 0.4, 5);
       if (e.type === 'trick') burst(k.x, k.y + 1, k.z, ['#ffc94a', '#ff8fa8', '#fff3dc'], 16, 0.35, 4);
       if (e.type === 'bag') burst(k.x, k.y + 1.2, k.z, ['#e8b96a', '#fff6e2', '#e4452f'], 12, 0.35, 4);
@@ -130,11 +138,13 @@ async function boot() {
         if (mine && e.type === 'lap') { hud.message(k.lapsDone === LAPS - 1 ? '最終周！' : `${k.lapsDone + 1}周目`); if (k.lapsDone === LAPS - 1) sound.music(true, true); }
         if (mine && e.type === 'finish') { hud.message('ゴール！'); sound.music(false); sound.engine(0, false, false); }
         if (mine && e.type === 'nori') hud.message(k.racer.noriTime ? '大好物！' : 'のりのり！');
+        if (mine && e.type === 'shine') hud.message('ピカッと加速！');
         if (mine && e.type === 'wind') hud.message('横風！');
         if (mine && e.type === 'blocked') hud.message('防いだ！');
       }
     } else if (e.type === 'count') { if (me) { hud.message(e.n ? String(e.n) : 'ワン！'); sound.play(e); if (!e.n) sound.music(true); } }
-    else { if (e.type === 'splat') burst(e.x, e.y, e.z, ['#6b432a', '#4e2f1c'], 14, 0.45, 4); if (me && Math.hypot(e.x - me.x, e.z - me.z) < 30) sound.play(e); }
+    else { if (e.type === 'thunder') burst(e.x, e.y + 0.5, e.z, ['#ffe14d', '#ffffff', '#b59af0'], 14, 0.5, 7);
+      if (e.type === 'splat') burst(e.x, e.y, e.z, ['#6b432a', '#4e2f1c'], 14, 0.45, 4); if (me && Math.hypot(e.x - me.x, e.z - me.z) < 30) sound.play(e); }
   }
 
   // ── 選択画面 ──
@@ -255,6 +265,15 @@ async function boot() {
     race.bags.forEach((b, i) => { const m = bagMeshes[i]; m.visible = b.off <= 0; m.rotation.y = time * 1.6 + i; m.position.y = b.y + 1.3 + Math.sin(time * 3 + i) * 0.14; });
     track.rocks.forEach((r, i) => { const m = rockMeshes[i], d = track.rockD(r, race.time), p = track.at(r.s, d); m.position.set(p.x, p.y + ROCK_R * 0.92, p.z); m.rotation.z = d / ROCK_R; });
     track.gates.forEach((g, i) => { const p = track.at(g.s, track.doorD(g, race.time)); doorMeshes[i].position.set(p.x, p.y, p.z); });
+    track.bolts.forEach((q, i) => {
+      const left = track.boltIn(q, race.time), { mark, bolt } = bolts[i], warn = left < BOLT_WARN; mark.visible = warn; mark.scale.setScalar(Math.max(0.05, 1 - left / BOLT_WARN));
+      bolt.visible = q.period - left < 0.22 && race.time > 0.3; bolt.scale.x = Math.sin(time * 70) > 0 ? 1 : -1;
+    });
+    let fly = 0;
+    const putFly = (x: number, y: number, z: number, s: number) => { if (fly > 63) return; flies.setMatrixAt(fly, flyM.makeScale(s, s, s).setPosition(x, y, z)); glows.setMatrixAt(fly++, flyM.makeScale(s * 2.5, s * 2.5, s * 2.5).setPosition(x, y, z)); };
+    race.orbs.forEach((o, i) => { if (o.off <= 0) putFly(o.x + Math.sin(time * 1.7 + i) * 0.25, o.y + 1.15 + Math.sin(time * 2.3 + i * 2) * 0.25, o.z + Math.cos(time * 1.4 + i) * 0.25, 0.26 + Math.sin(time * 5 + i) * 0.04); });
+    if (state === 'race') { const k = race.karts[race.player]; for (let i = 0; i < k.lights; i++) { const a = time * 3 + i / LIGHTS * Math.PI * 2; putFly(k.x + Math.cos(a) * 1.7, k.y + 1.5 + Math.sin(a * 2) * 0.2, k.z + Math.sin(a) * 1.7, 0.17); } }
+    for (const m of [flies, glows]) { m.count = fly; m.instanceMatrix.needsUpdate = true; }
     const live = new Set(race.shots.map((s) => s.id));
     for (const [id, m] of shotMeshes) if (!live.has(id)) { actors.remove(m); shotMeshes.delete(id); }
     for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); actors.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }
@@ -321,7 +340,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { game: { get scene() { return world.scene; }, get race() { return race; }, get info() { return renderer.info.render; }, setCourse, get gp() { return gp; }, step, render, results, get state() { return state; } } });
+  if (import.meta.env.DEV) Object.assign(window, { game: { shot(p: number[], t: number[]) { camera.position.set(p[0], p[1], p[2]); camera.lookAt(t[0], t[1], t[2]); renderer.render(world.scene, camera); }, get scene() { return world.scene; }, get race() { return race; }, get info() { return renderer.info.render; }, setCourse, get gp() { return gp; }, step, render, results, get state() { return state; } } });
 }
 
 boot().catch((e) => {

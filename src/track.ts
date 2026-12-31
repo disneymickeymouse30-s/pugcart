@@ -12,6 +12,10 @@ const ROCK_SWING = 8;
 export const DOOR_W = WALL_D;
 export const DOOR_H = 3.8;
 
+/** 落雷の当たる半径と、落ちる前に足もとが光る秒数 */
+export const BOLT_R = 2.9;
+export const BOLT_WARN = 1.25;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -19,6 +23,9 @@ export interface Ramp extends Zone { h: number }
 export interface Wind extends Zone { force: number }
 export interface Rock { s: number; period: number; phase: number }
 export interface Belt extends Zone { speed: number }
+export interface Spot { s: number; d: number; x: number; y: number; z: number }
+export interface Whirl extends Spot { r: number }
+export interface Bolt extends Spot { period: number; phase: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -45,6 +52,11 @@ export class Track {
   /** 動く床 */
   readonly belts: Belt[];
   readonly gravity: number;
+  /** ほたるの初めの位置 */
+  readonly orbs: Spot[];
+  /** うず潮：中心へ吸い寄せる。跳んでいれば平気 */
+  readonly whirls: Whirl[];
+  readonly bolts: Bolt[];
   readonly bagRows: { s: number; ds: number[] }[];
 
   constructor(readonly course: Course = FALLBACK) {
@@ -70,6 +82,10 @@ export class Track {
     this.gates = (course.gates ?? []).map(([f, period, phase]) => ({ s: L * f, period, phase }));
     this.belts = (course.belts ?? []).map(([f, len, d0, d1, speed]) => ({ ...zone([f, len, d0, d1]), speed }));
     this.gravity = course.gravity ?? 1;
+    const spot = (s: number, d: number): Spot => { const p = this.at(s, d); return { s: wrap(s, L), d, x: p.x, y: p.y, z: p.z }; };
+    this.orbs = (course.orbs ?? []).flatMap(([f, d, n, step]) => Array.from({ length: n }, (_, i) => spot(L * f + i * 4.5, d + i * step)));
+    this.whirls = (course.whirls ?? []).map(([f, d, r]) => ({ ...spot(L * f, d), r }));
+    this.bolts = (course.bolts ?? []).map(([f, d, period, phase]) => ({ ...spot(L * f, d), period, phase }));
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -113,6 +129,9 @@ export class Track {
 
   /** 時刻 t に扉の中心がある横位置。左右の端でしばらく止まり、すばやく入れ替わる */
   doorD(g: Rock, t: number) { return Math.max(-1, Math.min(1, Math.sin((t / g.period + g.phase) * Math.PI * 2) * 4)) * DOOR_W / 2; }
+
+  /** 次の落雷までの秒数 */
+  boltIn(b: Bolt, t: number) { return (1 - wrap(t / b.period + b.phase, 1)) * b.period; }
 
   rampHeight(s: number, d: number) {
     for (const r of this.ramps) if (this.inZone(r, s, d)) return r.h * (s - r.s0) / (r.s1 - r.s0);

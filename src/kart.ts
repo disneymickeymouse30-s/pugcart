@@ -8,7 +8,7 @@ export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
 
 /** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
 export const NORI_TIME = 5;
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt' | 'whirl';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
@@ -25,6 +25,8 @@ export class Kart {
   wind = 0;
   /** いま乗っている動く床の速さ */
   belt = 0;
+  /** うず潮の中か、集めたほたるの数 */
+  whirl = false; lights = 0;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -106,6 +108,16 @@ export class Kart {
     const gust = this.wind * (this.grounded ? 1 : 1.7) * dt;
     this.x -= this.proj.tz * gust; this.z += this.proj.tx * gust;
     if (this.belt) { this.x += this.proj.tx * this.belt * dt; this.z += this.proj.tz * this.belt * dt; }
+    let whirl = false;
+    if (this.grounded) for (const w of track.whirls) {
+      const dx = w.x - this.x, dz = w.z - this.z, q = Math.hypot(dx, dz) || 0.01;
+      if (q > w.r) continue;
+      whirl = true; const pull = Math.min(q / dt, 5.5), swirl = 3.5 * (1 - q / w.r);
+      this.x += (dx * pull - dz * swirl) / q * dt; this.z += (dz * pull + dx * swirl) / q * dt;
+      if (this.boost <= 0) this.speed *= Math.exp(-(1.1 - q / w.r) * 1.5 * dt);
+    }
+    if (whirl && !this.whirl) emit('whirl');
+    this.whirl = whirl;
     const decay = Math.exp(-5 * dt); this.kx *= decay; this.kz *= decay;
 
     const oldS = this.proj.s;

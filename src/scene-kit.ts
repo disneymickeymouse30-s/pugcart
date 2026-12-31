@@ -27,7 +27,7 @@ export function kit({ track, b, lit, rnd, L, cx, cz, groundY, scene, onUpdate }:
     }
   };
   /** 舞い落ちる葉や花びら。カメラのまわりだけを繰り返し使う */
-  const fall = (colors: string[], n = 700, speed = 1.7) => {
+  const fall = (colors: string[], n = 700, speed = 1.7, leaf = true) => {
     const pos = new Float32Array(n * 3).map(() => rnd() * 60), col = new Float32Array(n * 3), c = new THREE.Color(), g = new THREE.BufferGeometry();
     for (let i = 0; i < n; i++) { c.set(colors[i % colors.length]).convertLinearToSRGB(); col.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('col', new THREE.BufferAttribute(col, 3));
@@ -37,7 +37,7 @@ export function kit({ track, b, lit, rnd, L, cx, cz, groundY, scene, onUpdate }:
         vec3 q = position + vec3(sin(t*.9+position.y)*2.2 + t*.8, -t*${speed.toFixed(2)}, cos(t*.7+position.x)*2.) - cameraPosition;
         q = mod(q, 60.) - 30.; vec4 p = viewMatrix * vec4(q + cameraPosition, 1.); gl_Position = projectionMatrix * p; gl_PointSize = clamp(230. / -p.z, 2., 15.);
         c = vec4(col, smoothstep(30., 20., length(q)) * smoothstep(2., 6., -p.z)); r = t*2. + position.x; }`,
-      fragmentShader: `varying vec4 c; varying float r; void main(){ vec2 p = gl_PointCoord - .5; p = mat2(cos(r),-sin(r),sin(r),cos(r)) * p; p.y *= 1.9; if (length(p) > .46 || c.a < .02) discard; gl_FragColor = c; }`,
+      fragmentShader: `varying vec4 c; varying float r; void main(){ vec2 p = gl_PointCoord - .5; p = mat2(cos(r),-sin(r),sin(r),cos(r)) * p; p.y *= ${leaf ? '1.9' : '1.'}; if (length(p) > .46 || c.a < .02) discard; gl_FragColor = vec4(c.rgb, c.a * ${leaf ? '1.' : '(.25 + .75 * smoothstep(.3, .44, length(p)))'}); }`,
     });
     const m = new THREE.Points(g, mat); m.frustumCulled = false; scene.add(m); onUpdate((t) => { mat.uniforms.t.value = t; });
   };

@@ -161,6 +161,38 @@ describe('満月カップの仕掛け', () => {
   });
 });
 
+describe('天の川カップの仕掛け', () => {
+  const byId = (id: string) => new Track(COURSES.find((c) => c.id === id));
+  it('ほたるを5匹集めると加速し、数は0に戻る', () => {
+    const t = byId('hotaru'), ev: string[] = [], race = new Race(t, 0, (e) => { if ('kart' in e && e.kart.index === 0) ev.push(e.type); }, rng(3)), k = race.karts[0]; race.countdown = 0;
+    for (let i = 0; i < 5; i++) { expect(k.lights).toBe(i); expect(k.boost).toBe(0); k.place3(t, t.orbs[i].s, t.orbs[i].d); k.speed = 0; race.update(DT, noControls()); }
+    expect(ev.filter((e) => e === 'light')).toHaveLength(4); expect(ev).toContain('shine'); expect(k.lights).toBe(0); expect(k.boost).toBeGreaterThan(1);
+  });
+  it('ほたるは道の上にいて、取るとしばらくして戻る', () => {
+    const t = byId('hotaru'); for (const o of t.orbs) expect(Math.abs(o.d)).toBeLessThan(7);
+    const race = new Race(t, 0, () => {}, rng(3)), k = race.karts[0]; race.countdown = 0; k.place3(t, t.orbs[0].s, t.orbs[0].d); race.update(DT, noControls());
+    expect(race.orbs[0].off).toBeGreaterThan(4); k.place3(t, t.length * 0.9, 0); for (let i = 0; i < 330; i++) race.update(DT, noControls()); expect(race.orbs[1].off).toBeLessThanOrEqual(5);
+  });
+  it('うず潮は中心へ引き寄せ、跳んでいれば効かない', () => {
+    const t = byId('kaitei'), w = t.whirls[0], q = (k: Kart) => Math.hypot(k.x - w.x, k.z - w.z);
+    const run = (air: boolean) => { const k = new Kart(RACERS[0], 0); k.place3(t, w.s, w.d + 4); if (air) { k.grounded = false; k.y += 3; k.vy = 6; } const a = q(k); for (let i = 0; i < 20; i++) k.update(DT, noControls(), t, () => {}); return a - q(k); };
+    expect(run(false)).toBeGreaterThan(1); expect(Math.abs(run(true))).toBeLessThan(0.2);
+  });
+  it('うず潮と雷は、どれも横によけて通れる', () => {
+    for (const w of byId('kaitei').whirls) expect(WALL_D + Math.abs(w.d) - w.r).toBeGreaterThan(5);
+    for (const b of byId('raiun').bolts) expect(WALL_D + Math.abs(b.d) - 2.9).toBeGreaterThan(5);
+  });
+  it('雷は予告の時刻に落ち、下にいるとスリップ、毛布なら防ぐ', () => {
+    const t = byId('raiun'), b = t.bolts[0];
+    for (const shield of [0, 9]) {
+      const ev: string[] = [], race = new Race(t, 0, (e) => ev.push(e.type), rng(3)), k = race.karts[0]; race.countdown = 0;
+      k.place3(t, b.s, b.d); k.shield = shield; const due = t.boltIn(b, 0); let at = 0;
+      for (let i = 0; i < 60 * 5 && !at; i++) { k.place3(t, b.s, b.d); k.speed = 0; race.update(DT, noControls()); if (ev.includes(shield ? 'blocked' : 'hit')) at = race.time; }
+      expect(at).toBeGreaterThan(due - 0.05); expect(at).toBeLessThan(due + 0.05); expect(ev).toContain('thunder');
+    }
+  });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
   const used = new Set<string>();
   afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
@@ -175,6 +207,9 @@ describe.each(COURSES)('レース $name', (course) => {
     for (const e of Object.keys(seen)) used.add(e);
     for (const e of ['bag', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
     if (course.puddles) expect(seen.puddle).toBeGreaterThan(0);
+    if (course.orbs) { expect(seen.light).toBeGreaterThan(0); expect(seen.shine).toBeGreaterThan(0); }
+    if (course.whirls) expect(seen.whirl).toBeGreaterThan(0);
+    if (course.bolts) expect(seen.thunder).toBeGreaterThan(50);
     if (course.belts) expect(seen.belt).toBeGreaterThan(0);
     if (course.winds) expect(seen.wind).toBeGreaterThan(0);
     if (course.ice) expect(seen.ice).toBeGreaterThan(0);
