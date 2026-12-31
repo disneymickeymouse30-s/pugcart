@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeDrone, LAMP_OFF, LAMP_ON, makeBag, makeCar, makeLava, makeMirror, makeSignal, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
+import { makeComet, makeDrone, LAMP_OFF, LAMP_ON, makeBag, makeCar, makeLava, makeMirror, makeSignal, makeBolt, makeDoor, makeKart, makeMochi, makeRock, makeSheep, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
@@ -10,7 +10,7 @@ import { HOWL_RADIUS, LAPS, LIGHTS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
-import { CARS, MIRROR_W, TUNNEL_D, WARP, BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
+import { TAIL, TAIL_W, CARS, MIRROR_W, TUNNEL_D, WARP, BOLT_R, BOLT_WARN, FLASH_D, FLASH_W, MOCHI_R, DOOR_H, DOOR_W, ROCK_R, Track, WALL_D } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { THEMES } from './themes';
 import { buildWorld, canvasTex, signText, type World } from './world';
@@ -76,10 +76,10 @@ async function boot() {
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], trains: { cars: THREE.Mesh[]; posts: ReturnType<typeof makeSignal>[] }[] = [], mirrors: ReturnType<typeof makeMirror>[] = [], lavas: ReturnType<typeof makeLava>[] = [], drones: ReturnType<typeof makeDrone>[] = [], flights = 0, camD = 7.4, camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], bolts: ReturnType<typeof makeBolt>[] = [], mochis: (ReturnType<typeof makeMochi> & { t: number })[] = [], sheep: THREE.Mesh[][] = [], boards: THREE.Mesh[][] = [], trains: { cars: THREE.Mesh[]; posts: ReturnType<typeof makeSignal>[] }[] = [], mirrors: ReturnType<typeof makeMirror>[] = [], lavas: ReturnType<typeof makeLava>[] = [], drones: ReturnType<typeof makeDrone>[] = [], comets: ReturnType<typeof makeComet>[] = [], flights = 0, camD = 7.4, camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...trains.flatMap((q) => [...q.cars, ...q.posts.map((p) => p.root)]), ...[...mirrors, ...lavas, ...drones].map((q) => q.root), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...bolts.map((q) => q.root), ...mochis.map((q) => q.root), ...sheep.flat(), ...boards.flat(), ...trains.flatMap((q) => [...q.cars, ...q.posts.map((p) => p.root)]), ...[...mirrors, ...lavas, ...drones, ...comets].map((q) => q.root), ...comets.map((q) => q.tail), ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
@@ -95,6 +95,8 @@ async function boot() {
     mirrors = track.mirrors.map(() => { const m = makeMirror(MIRROR_W); actors.add(m.root); return m; });
     lavas = track.lavas.map((l) => { const m = makeLava(l.r), a = track.at(l.s - 3), z = track.at(l.s + 3); m.root.position.set(l.x, l.y, l.z); m.root.rotation.order = 'YXZ'; m.root.rotation.set(-Math.atan2(z.y - a.y, 6), track.at(l.s).h, 0); actors.add(m.root); return m; });
     drones = track.drones.map(() => { const m = makeDrone(); actors.add(m.root); return m; }); flights = 0;
+    comets = track.comets.map(() => { const m = makeComet(TAIL, TAIL_W); m.tail.frustumCulled = false; actors.add(m.root, m.tail); return m; });
+    models.forEach((m) => { m.helmet.visible = !!track.course.space; });
     boards = track.flashes.map((f) => [-1, 1].map((side) => { const m = new THREE.Mesh(boardGeo, boardMat[0]), p = track.at(f.s0 + 3, side * FLASH_D), a = track.at(f.s0), z = track.at(f.s1); m.rotation.order = 'YXZ'; m.rotation.set(-Math.atan2(z.y - a.y, 6), p.h, 0); m.position.set(p.x, p.y + 0.09, p.z); actors.add(m); return m; }));
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
@@ -154,6 +156,10 @@ async function boot() {
       if (e.type === 'updraft') { burst(k.x, k.y, k.z, ['#8affc8', '#a8f4ff', '#d8a8ff'], 18, 0.35, 5); if (mine) hud.message('上昇気流！'); }
       if (e.type === 'ring') burst(k.x, k.y + 1, k.z, ['#ffd84d', '#ffffff', '#ffe9a8'], 22, 0.38, 6);
       if (e.type === 'swoop') { burst(k.x, k.y + 0.3, k.z, ['#ffffff', '#ffd84d', '#ff8a5a'], 24, 0.5, 7); if (mine) { hud.message('急降下ダッシュ！'); shake = Math.max(shake, 0.25); } }
+      if (e.type === 'float') { burst(k.x, k.y + 0.4, k.z, ['#c8faff', '#ffffff'], 12, 0.3, 4); if (mine) hud.message('ふわふわ〜'); }
+      if (e.type === 'comet') { burst(k.x, k.y + 0.8, k.z, ['#8af0ff', '#ffffff'], 18, 0.35, 5); if (mine) hud.message('彗星にのった！'); }
+      if (e.type === 'swing') { burst(k.x, k.y + 0.6, k.z, ['#ffc46a', '#c86aff', '#5ff0e0'], 20, 0.38, 6); if (mine) hud.message('スイングバイ！'); }
+      if (e.type === 'swallow') { burst(k.x, k.y + 1, k.z, ['#c86aff', '#2a1050', '#ffc46a'], 30, 0.5, 6); if (mine) { hud.message('すいこまれた！'); shake = Math.max(shake, 0.5); } }
       if (e.type === 'warp') {
         const a = track.at(k.proj.s - WARP, k.proj.d); burst(a.x, a.y + 2, a.z, ['#8ff4ff', '#ffffff', '#b48cff'], 18, 0.4, 5); burst(k.x, k.y + 1, k.z, ['#8ff4ff', '#ffffff', '#b48cff'], 22, 0.4, 6);
         // カメラも同じだけ先へ移す（道を横切って追いかけないように）
@@ -324,6 +330,13 @@ async function boot() {
     });
     track.mirrors.forEach((m, i) => { const p = track.at(m.s, track.mirrorD(m, race.time)), { root, glass } = mirrors[i]; root.position.set(p.x, p.y + 0.15 + Math.sin(time * 2 + i) * 0.12, p.z); root.rotation.y = p.h; glass.rotation.z = -time * 2.2; });
     track.lavas.forEach((l, i) => { const q = track.lavaR(l, race.time), { pool } = lavas[i]; pool.scale.set(q, 1, q); pool.rotation.y = time * 0.25 + i; if (Math.random() < dt * 1.5 && state === 'race') { const a = Math.random() * 6.3, o = Math.random() * q; burst(l.x + Math.cos(a) * o, l.y + 0.2, l.z + Math.sin(a) * o, ['#ffb02e', '#ff5a1a'], 3, 0.3, 3); } });
+    track.comets.forEach((c, i) => {
+      const { root, tail } = comets[i], o = track.cometAt(c, race.time), p = track.at(o.s, o.d), o2 = track.cometAt(c, race.time, 8), q = track.at(o2.s, o2.d), g = tail.geometry.attributes.position, b = tail.userData.base as THREE.BufferAttribute;
+      root.position.set(p.x, p.y + 2.2, p.z); root.rotation.y = Math.atan2(p.x - q.x, p.z - q.z);
+      // 乗れる帯は、しっぽの通った道に沿って曲げる
+      for (let j = 0; j < g.count; j++) { const back = -b.getZ(j), u = track.cometAt(c, race.time, back), v = track.at(u.s, u.d + b.getX(j)); g.setXYZ(j, v.x, v.y + 0.12, v.z); } g.needsUpdate = true;
+      const e = track.cometAt(c, race.time, Math.random() * TAIL), w = track.at(e.s, e.d); if (state === 'race' && Math.random() < dt * 30) fx.emit(w.x, w.y + 1.5, w.z, Math.random() < 0.5 ? '#ffffff' : '#8af0ff', 0.28, 0.6, 1.4, 0.6);
+    });
     track.drones.forEach((q, i) => { const d = track.droneD(q, race.time), p = track.at(q.s, d), { root, rotors } = drones[i]; root.position.set(p.x, p.y + q.h + Math.sin(time * 3 + i) * 0.25, p.z); root.rotation.set(0, p.h, (track.droneD(q, race.time + 0.1) - d) * 0.3); rotors.forEach((m, j) => { m.rotation.y = time * 38 * (j % 2 ? 1 : -1); }); });
     for (const k of race.karts) if (k.burn > 0) burst(k.x - Math.sin(k.h) * 1.5, k.y + 1.1, k.z - Math.cos(k.h) * 1.5, ['#ffe15a', '#ff8a1e', '#e03a12'], 2, 0.42, 1.6);
     let fly = 0;

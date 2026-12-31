@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { CAR_GAP, BOLT_R, BOLT_WARN, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
+import { CAR_GAP, BOLT_R, BOLT_WARN, SPIT, SWING, TAIL, TAIL_W, DRONE_R, MIRROR_W, RING_R, WARP, FLASH_D, FLASH_W, DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -10,7 +10,7 @@ export const LIGHTS = 5;
 export type RaceEvent =
   | { type: KartEvent | 'bag' | 'gotItem' | 'hit' | 'blocked' | 'lap' | 'finish' | 'bump' | ItemId; kart: Kart }
   | { type: 'count'; n: number }
-  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring'; kart: Kart }
+  | { type: 'light' | 'shine' | 'sheep' | 'flash' | 'warp' | 'burn' | 'ring' | 'comet' | 'swing' | 'swallow'; kart: Kart }
   | { type: 'bounce' | 'splat' | 'thunder' | 'alarm'; x: number; y: number; z: number };
 
 export interface Shot {
@@ -76,7 +76,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky();
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors(); this.strike(dt); this.updateOrbs(dt); this.hitSheep(); this.hitFlashes(); this.hitTrains(dt); this.hitMirrors(); this.hitLavas(); this.hitSky(); this.rideComets(); this.hitHoles(dt);
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -201,6 +201,34 @@ export class Race {
         if (k.hit(1.15)) { k.speed *= 0.6; this.emit({ type: 'hit', kart: k }); }
         else if (shielded) this.emit({ type: 'blocked', kart: k });
       }
+    }
+  }
+
+  /** 彗星のしっぽに乗っている間は加速が続く。彗星はカートより速い */
+  private rideComets() {
+    const T = this.track;
+    if (T.comets.length) for (const k of this.karts) {
+      const on = k.spin <= 0 && k.y - k.proj.y < 5 && T.comets.some((c) => { const back = T.wrapS(T.cometAt(c, this.time).s - k.proj.s); return back < TAIL && Math.abs(T.cometAt(c, this.time, back).d - k.proj.d) < TAIL_W; });
+      if (on) { k.boost = Math.max(k.boost, 0.45); if (!k.tail && k.fluff <= 0) { k.fluff = 1.5; this.emit({ type: 'comet', kart: k }); } }
+      k.tail = on;
+    }
+  }
+
+  /** ブラックホール：ふちをかすめるとスイングバイ、中心に入ると後ろへ放り出される */
+  private hitHoles(dt: number) {
+    const T = this.track;
+    for (const h of T.holes) for (const k of this.karts) {
+      const dx = h.x - k.x, dz = h.z - k.z, q = Math.hypot(dx, dz) || 0.01;
+      if (q > h.r + SWING + 2 || k.y - k.proj.y > 4 || k.spin > 0) continue;
+      if (k.boost <= 0) { const pull = 3.2 * dt / q; k.x += dx * pull; k.z += dz * pull; }
+      if (q < h.r && k.immune <= 0) {
+        k.immune = 2.2;
+        if (k.shield > 0) { k.shield = 0; this.emit({ type: 'blocked', kart: k }); continue; }
+        this.emit({ type: 'swallow', kart: k });
+        const a = T.at(k.proj.s), p = T.at(k.proj.s - SPIT, k.proj.d * 0.5);
+        k.x = p.x; k.z = p.z; k.y = p.y + 3; k.h += p.h - a.h; k.dist -= SPIT; k.proj = T.project(p.x, p.z);
+        k.vy = 5; k.grounded = false; k.launched = true; k.tricked = false; k.speed = Math.min(k.speed, 12); k.boost = 0; k.drift = 0; k.charge = 0;
+      } else if (q >= h.r && q < h.r + SWING && k.fluff <= 0 && k.immune <= 0 && k.speed > 15) { k.fluff = 1; k.boost = Math.max(k.boost, 1.15); this.emit({ type: 'swing', kart: k }); }
     }
   }
 
@@ -400,6 +428,14 @@ export class Race {
         if (ahead > 45 || (k.index + i) % 5 === 0) continue;
         const d = T.droneD(q, this.time + ahead / Math.max(10, k.speed)); if (Math.abs(d - lane) < 4) lane = d > 0 ? d - 5 : d + 5;
       }
+    }
+    // 彗星：しっぽが近くを通ったら乗りに行く
+    for (const q of T.comets) { const back = T.wrapS(T.cometAt(q, this.time).s - k.proj.s); if (back < TAIL + 4 && k.index % 4) lane = T.cometAt(q, this.time, Math.max(0, back - look)).d; }
+    // ブラックホール：ふちをねらう。手もとが狂って近づきすぎる犬もいる
+    for (const [i, q] of T.holes.entries()) {
+      const ahead = T.wrapS(q.s - k.proj.s); if (ahead > 44) continue;
+      const side = q.d ? -Math.sign(q.d) : lane < 0 ? -1 : 1, brave = (k.index * 5 + i * 3) % 8;
+      lane = q.d + side * (q.r + (brave === 0 ? 0.2 : brave < 5 ? 1.7 : SWING + 1.6));
     }
     // からくり門：着くころに開いている側へ
     for (const g of T.gates) {

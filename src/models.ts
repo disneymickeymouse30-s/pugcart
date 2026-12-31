@@ -7,6 +7,8 @@ export interface KartModel {
   shield: THREE.Mesh; flame: THREE.Mesh; nori: THREE.Mesh;
   /** ふろしきグライダー。scale で開き具合を変える */
   glider: THREE.Group;
+  /** 宇宙のコースでかぶるヘルメット */
+  helmet: THREE.Mesh;
 }
 
 const DARK = '#17110f';
@@ -254,6 +256,7 @@ export function makeKart(r: Racer): KartModel {
 
   const head = new THREE.Group(); head.position.set(0, 1.36, -0.2); head.scale.setScalar(1.12);
   head.add(dogHead(r)); tilt.add(head);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.86, 24, 18), new THREE.MeshBasicMaterial({ color: '#d8f4ff', transparent: true, opacity: 0.18, depthWrite: false })); helmet.position.y = 0.46; helmet.visible = false; head.add(helmet);
   // 口にくわえた味付けのり（効果中だけ見せる）
   const nb = new Builder(); nb.box('#0f2a1a', [0, 0, 0], [0.62, 0.4, 0.025]);
   for (const [x, y] of [[-0.2, 0.09], [0.05, -0.1], [0.21, 0.07], [-0.1, -0.03]]) nb.ball('#ffe3a3', [x, y, 0.014], [0.018, 0.026, 0.01]);
@@ -281,7 +284,15 @@ export function makeKart(r: Racer): KartModel {
   const fb = new Builder();
   for (const x of [-1, 1]) fb.cone('#ffb43a', [x * 0.38, 0.72, -1.95], [0.15, 0.85, 0.15], [-Math.PI / 2, 0, 0]).cone('#fff3b8', [x * 0.38, 0.72, -1.8], [0.085, 0.55, 0.085], [-Math.PI / 2, 0, 0]);
   const flame = fb.mesh(glow, false); flame.visible = false; tilt.add(flame);
-  return { root, tilt, head, wheels, front, shield, flame, nori, glider: makeGlider(r, tilt) };
+  return { root, tilt, head, wheels, front, shield, flame, nori, helmet, glider: makeGlider(r, tilt) };
+}
+
+/** 彗星。頭が原点、しっぽは -z へのびる */
+export function makeComet(len: number, w: number): { root: THREE.Group; tail: THREE.Mesh } {
+  const root = new THREE.Group(), b = new Builder(true), cone = (r: number, l: number, color: string, o: number) => new THREE.Mesh(new THREE.ConeGeometry(r, l, 24, 1, true).rotateX(Math.PI / 2).rotateY(Math.PI).translate(0, 0, -l / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  b.ball('#e8fbff', [0, 0, 0], 1.35).ball('#8ae0ff', [0.5, 0.6, 0.6], 0.55).ball('#8ae0ff', [-0.7, -0.2, 0.7], 0.45); root.add(b.mesh(glow, false)); const halo = new THREE.Mesh(G.ball, new THREE.MeshBasicMaterial({ color: '#7ae0ff', transparent: true, opacity: 0.3, depthWrite: false })); halo.scale.setScalar(2.2); root.add(halo);
+  // しっぽは先へ行くほど広がり、地面では乗れる幅を帯で示す
+  const tail = cone(w, len, '#6ad8ff', 0.3), core = cone(w * 0.45, len * 0.8, '#ffffff', 0.35), path = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, len, 1, 16).rotateX(-Math.PI / 2).translate(0, 0, -len / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, map: canvasMap((g) => { const f = g.createLinearGradient(0, 0, 0, 256); f.addColorStop(0, '#5ad0ff10'); f.addColorStop(1, '#8af0ffd0'); g.fillStyle = f; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#ffffffc0'; g.lineWidth = 14; for (let y = 30; y < 256; y += 56) { g.beginPath(); g.moveTo(60, y - 12); g.lineTo(128, y + 22); g.lineTo(196, y - 12); g.stroke(); } }) })); tail.geometry.scale(1, 0.55, 1); path.userData.base = path.geometry.attributes.position.clone(); root.add(tail, core); return { root, tail: path };
 }
 
 /** 四隅を結んだふろしきの翼。スカーフのある犬はスカーフの色 */

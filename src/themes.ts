@@ -117,4 +117,19 @@ export const THEMES: Record<ThemeId, Theme> = {
     sunDir: new Vector3(0.25, 0.4, 0.88), disc: 0.9945, hemi: ['#d0c0ff', '#4a4078', 2], sun: ['#e8d8ff', 2], light: new Vector3(42, 74, 60),
     road: '#56507a', shoulder: '#3a3466', skirt: '#2c2854', rail: ['#5a4a9a', '#7a6ac0', '#5a4a9a'], hills: ['#241c50', '#2e2462'], ground: ['#26224c', '#1c1a40'],
   },
+  station: {
+    fog: ['#1a2350', 220, 700], sky: ['#101a48', '#141a50', '#0e1238', '#070922'], band: '#3a4a9a', halo: '#8ab8ff',
+    sunDir: new Vector3(0.6, 0.45, 0.6), disc: 0.996, hemi: ['#dce6ff', '#6a78b8', 2], sun: ['#fff6e4', 2.6], light: new Vector3(56, 74, 50),
+    road: '#a4a8c0', shoulder: '#e4e6f2', skirt: '#ff9a5a', rail: ['#f4f4fb', '#ff8f5a', '#f4f4fb'], hills: ['#000000', '#000000'], ground: ['#000000', '#000000'],
+  },
+  dosei: {
+    fog: ['#33204a', 220, 700], sky: ['#3a2450', '#2c1c4c', '#1a1238', '#0c0820'], band: '#8a5a7a', halo: '#ffc88a',
+    sunDir: new Vector3(-0.5, 0.5, 0.7), disc: 0.996, hemi: ['#ffecd8', '#8a6a88', 2], sun: ['#ffe6c0', 2.5], light: new Vector3(-50, 74, 56),
+    road: '#a88e8a', shoulder: '#ecd8b0', skirt: '#cfa878', rail: ['#e8f6ff', '#8ac8f0', '#e8f6ff'], hills: ['#000000', '#000000'], ground: ['#000000', '#000000'],
+  },
+  hole: {
+    fog: ['#241048', 220, 700], sky: ['#3a1460', '#28104e', '#160a36', '#08041a'], band: '#9a3aa8', halo: '#c86aff',
+    sunDir: new Vector3(0.3, 0.5, -0.8), disc: 2, hemi: ['#ecd8ff', '#6a4aa0', 2], sun: ['#f0e0ff', 2.3], light: new Vector3(44, 76, -52),
+    road: '#5e4f8a', shoulder: '#3e3270', skirt: '#2e2458', rail: ['#c08aff', '#5ff0e0', '#c08aff'], hills: ['#000000', '#000000'], ground: ['#000000', '#000000'],
+  },
 };

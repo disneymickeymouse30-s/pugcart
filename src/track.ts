@@ -40,6 +40,14 @@ export const RING_R = 3.3;
 export const THERMAL_W = 3.6;
 export const DRONE_R = 2;
 
+/** 無重力で浮く高さ。彗星の速さ、しっぽの長さと幅の半分。ブラックホールのふちの幅と、戻される距離 */
+export const FLOAT_H = 2.5;
+export const COMET_V = 47;
+export const TAIL = 30;
+export const TAIL_W = 2.6;
+export const SWING = 2.7;
+export const SPIT = 26;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
@@ -56,6 +64,7 @@ export interface Rail { s: number; period: number; phase: number; dir: number }
 export interface Lava extends Spot { r: number; period: number; phase: number }
 export interface Glide { s: number; end: number }
 export interface Drone { s: number; h: number; period: number; phase: number }
+export interface Comet { s: number; phase: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -101,6 +110,11 @@ export class Track {
   readonly rings: Spot[];
   readonly thermals: Zone[];
   readonly drones: Drone[];
+  /** 無重力ゾーン */
+  readonly floats: Zone[];
+  readonly comets: Comet[];
+  /** ブラックホール（r は吸いこまれる半径） */
+  readonly holes: Whirl[];
   /** 左右交互に光る加速板 */
   readonly flashes: Flash[];
   readonly bagRows: { s: number; ds: number[] }[];
@@ -135,6 +149,10 @@ export class Track {
     const spot = (s: number, d: number): Spot => { const p = this.at(s, d); return { s: wrap(s, L), d, x: p.x, y: p.y, z: p.z }; };
     this.orbs = (course.orbs ?? []).flatMap(([f, d, n, step]) => Array.from({ length: n }, (_, i) => spot(L * f + i * 4.5, d + i * step)));
     this.rings = (course.rings ?? []).map(([f, d, h]) => { const q = spot(L * f, d); return { ...q, y: q.y + h }; });
+    this.floats = (course.floats ?? []).map(([f, len]) => zone([f, len, -WALL_D - 1, WALL_D + 1]));
+    for (const o of this.orbs) if (this.floats.some((z) => this.inZone(z, o.s, o.d))) o.y += FLOAT_H - 0.4;
+    this.comets = (course.comets ?? []).map(([f, phase]) => ({ s: L * f, phase }));
+    this.holes = (course.holes ?? []).map(([f, d, r]) => ({ ...spot(L * f, d), r }));
     this.whirls = (course.whirls ?? []).map(([f, d, r]) => ({ ...spot(L * f, d), r }));
     this.bolts = (course.bolts ?? []).map(([f, d, period, phase]) => ({ ...spot(L * f, d), period, phase }));
     this.mochis = (course.mochis ?? []).flatMap(([f, d, n]) => Array.from({ length: n }, (_, i) => spot(L * f + i * MOCHI_GAP, d)));
@@ -201,6 +219,9 @@ export class Track {
   }
 
   droneD(m: Drone, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 8.5; }
+
+  /** 時刻 t の彗星。back を渡すと、そのぶん後ろのしっぽの位置 */
+  cometAt(c: Comet, t: number, back = 0) { const u = t - back / COMET_V; return { s: this.wrapS(c.s + COMET_V * u), d: Math.sin(u * 0.55 + c.phase * Math.PI * 2) * 5 }; }
 
   mirrorD(m: Rock, t: number) { return Math.sin((t / m.period + m.phase) * Math.PI * 2) * 6.5; }
 

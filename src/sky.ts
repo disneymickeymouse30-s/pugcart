@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Builder, matte } from './build';
-import { GLIDE_H, GLIDE_RAMP, RING_R, THERMAL_W, WALL_D } from './track';
+import { SWING, GLIDE_H, GLIDE_RAMP, RING_R, THERMAL_W, WALL_D } from './track';
 import type { Ctx } from './world';
 
 const HALO = new THREE.MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
@@ -23,6 +23,23 @@ export function addSky({ track, scene, b, lit, onUpdate }: Ctx) {
   const ring = new Builder(); ring.add(new THREE.TorusGeometry(RING_R, 0.26, 8, 40), '#ffd84d'); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, x = Math.cos(a) * RING_R, y = Math.sin(a) * RING_R; ring.cyl('#fffaf0', [x, y, 0], [0.24, 1.1, 0.24], [0, 0, a]); for (const u of [-0.6, 0.6]) for (const v of [-0.2, 0.2]) ring.ball('#fffaf0', [x - Math.sin(a) * u + Math.cos(a) * v, y + Math.cos(a) * u + Math.sin(a) * v, 0], 0.3); }
   const geo = ring.geometry(), disc = new THREE.CircleGeometry(RING_R, 32), mat = new THREE.MeshBasicMaterial({ vertexColors: true });
   track.rings.forEach((r, i) => { const m = new THREE.Group(); m.add(new THREE.Mesh(geo, mat), new THREE.Mesh(disc, HALO)); m.position.set(r.x, r.y, r.z); m.rotation.y = track.at(r.s).h; m.rotation.order = 'YXZ'; scene.add(m); onUpdate((t) => { m.rotation.z = t * 0.7 + i; m.scale.setScalar(1 + Math.sin(t * 4 + i) * 0.03); }); });
+  // 無重力ゾーン：道をおおう光のトンネルと、立ちのぼる泡
+  for (const z of track.floats) {
+    const len = z.s1 - z.s0, n = 7, hoop = new THREE.MeshBasicMaterial({ color: '#7af0ff', transparent: true, opacity: 0.55, depthWrite: false });
+    for (let i = 0; i <= n; i++) { const p = track.at(z.s0 + len * i / n), m = new THREE.Mesh(HOOP, hoop); m.position.set(p.x, p.y - 0.4, p.z); m.rotation.y = p.h; scene.add(m); }
+    const pos: number[] = [], idx: number[] = []; for (let i = 0; i <= 24; i++) { for (const x of [-1, 1]) { const p = track.at(z.s0 + len * i / 24, x * WALL_D); pos.push(p.x, p.y + 0.1, p.z); } if (i < 24) { const o = i * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); } }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setIndex(idx); scene.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: '#5ad8ff', transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })));
+    const N = 60, M = new THREE.Matrix4(), bub = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: '#c8faff', transparent: true, opacity: 0.6, depthWrite: false }), N), at = Array.from({ length: N }, (_, i) => track.at(z.s0 + len * ((i * 0.618) % 1), Math.sin(i * 2.4) * 11)); bub.frustumCulled = false; scene.add(bub);
+    onUpdate((t) => { hoop.opacity = 0.42 + Math.sin(t * 3) * 0.14; at.forEach((p, i) => { const k = (t * 0.16 + i * 0.137) % 1, s = (0.12 + (i % 4) * 0.06) * Math.sin(k * Math.PI); bub.setMatrixAt(i, M.makeScale(s, s, s).setPosition(p.x, p.y + k * 9, p.z)); }); bub.instanceMatrix.needsUpdate = true; });
+  }
+  // ブラックホール：中心の闇、うずまく光、スイングバイのふち
+  for (const h of track.holes) {
+    const g = new THREE.Group(), R = h.r + SWING, time = { value: 0 };
+    const swirl = new THREE.Mesh(new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: time, k: { value: h.r / R } }, vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `uniform float t, k; varying vec2 u; void main(){ float r = length(u), a = atan(u.y, u.x); float s = .5 + .5*sin(a*3. + r*13. + t*5.); vec3 c = mix(vec3(1., .72, .3), vec3(.75, .3, 1.), smoothstep(k, 1., r)); c = mix(c, vec3(.35, 1., .95), smoothstep(.9, .93, r)); float o = mix(.35 + .6*s, 1., smoothstep(.9, .93, r)); float q = smoothstep(k + .03, k - .03, r); gl_FragColor = vec4(mix(c, vec3(.01, 0., .03), q), max(o * smoothstep(1., .98, r), q)); }` }));
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(h.r * 0.8, 24, 16), new THREE.MeshBasicMaterial({ color: '#05020c' })), glowRing = new THREE.Mesh(new THREE.TorusGeometry(h.r * 0.98, 0.13, 8, 36), new THREE.MeshBasicMaterial({ color: '#ffc46a' })), p = track.at(h.s), a = track.at(h.s - 3), z = track.at(h.s + 3);
+    swirl.position.y = 0.12; ball.position.y = glowRing.position.y = h.r * 0.95; g.add(swirl, ball, glowRing); g.rotation.order = 'YXZ'; g.rotation.set(-Math.atan2(z.y - a.y, 6), p.h, 0); g.position.set(h.x, h.y, h.z); scene.add(g); onUpdate((t) => { time.value = t; glowRing.rotation.set(Math.PI / 2 + Math.sin(t * 1.4) * 0.5, Math.cos(t * 1.1) * 0.5, 0); });
+  }
   // 上昇気流：光のすじが立ちのぼる
   for (const z of track.thermals) {
     const n = 34, len = z.s1 - z.s0, mid = (z.d0 + z.d1) / 2, H = 30, M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -32,3 +49,4 @@ export function addSky({ track, scene, b, lit, onUpdate }: Ctx) {
     onUpdate((t) => { at.forEach((p, i) => { const k = (t * 0.55 + i * 0.137) % 1, h = 3.4 * Math.sin(k * Math.PI) + 0.01; M.compose(new THREE.Vector3(p.x, p.y + k * H, p.z), q.setFromAxisAngle(up, 0), new THREE.Vector3(0.1, h, 0.1)); beams.setMatrixAt(i, M); }); beams.instanceMatrix.needsUpdate = true; });
   }
 }
+const HOOP = new THREE.TorusGeometry(WALL_D + 1.6, 0.14, 6, 40, Math.PI);

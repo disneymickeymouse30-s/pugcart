@@ -279,7 +279,7 @@ describe('大空カップの仕掛け', () => {
     }
     return { k, ev, air, top, t };
   };
-  it.each(COURSES.filter((c) => c.glides).flatMap((c) => [[c.id, 0], [c.id, 1]] as [string, number][]))('%s の滑空台 %i：グライダーで5秒以上飛び、道に着地する', (id, gi) => {
+  it.each(COURSES.flatMap((c) => (c.glides ?? []).map((_, i) => [c.id, i] as [string, number])))('%s の滑空台 %i：グライダーで5秒以上飛び、道に着地する', (id, gi) => {
     const { k, ev, air } = fly(id, gi);
     expect(ev.filter((e) => e === 'glide')).toHaveLength(1); expect(ev).toContain('land'); expect(ev).not.toContain('wall'); expect(air).toBeGreaterThan(5); expect(k.glide).toBe(false); expect(k.grounded).toBe(true);
   });
@@ -287,6 +287,27 @@ describe('大空カップの仕掛け', () => {
   it('急降下は早く下り、着地で加速する', () => { const a = fly('himawari'), b = fly('himawari', 0, { drift: true }); expect(b.air).toBeLessThan(a.air / 2); expect(b.ev).toContain('swoop'); expect(b.k.boost).toBeGreaterThan(0.5); expect(a.ev).not.toContain('swoop'); });
   it('上昇気流で高く上がり、天井は越えない', () => { const { ev, top } = fly('aurora', 0, {}, -4); expect(ev).toContain('updraft'); expect(top).toBeGreaterThan(14); expect(top).toBeLessThan(27); });
   it('ぶつかるとグライダーが閉じる', () => { const { t } = fly('neon'), k = new Kart(RACERS[0], 0); k.place3(t, t.glides[0].s + 30, 0); k.y += 10; k.grounded = false; k.glide = true; k.hit(1); expect(k.glide).toBe(false); });
+});
+
+describe('宇宙空間カップの仕掛け', () => {
+  const T = (id: string) => new Track(COURSES.find((c) => c.id === id)!);
+  it('無重力ゾーンでは浮いて進み、出ると着地する', () => {
+    const t = T('station'), z = t.floats[0], k = new Kart(RACERS[0], 0), ev: string[] = []; k.place3(t, z.s0 - 6, 0); k.speed = 28; let min = 9;
+    for (let i = 0; i < 60 * 8 && !ev.includes('land'); i++) { const p = t.at(k.proj.s + 14); k.h = Math.atan2(p.x - k.x, p.z - k.z); k.update(DT, { ...noControls(), throttle: 1 }, t, (e) => ev.push(e)); if (k.proj.s > z.s0 + 40 && k.float) min = Math.min(min, k.y - k.proj.y); }
+    expect(ev.filter((e) => e === 'float')).toHaveLength(1); expect(ev).toContain('land'); expect(min).toBeGreaterThan(1.8); expect(k.proj.s).toBeGreaterThan(z.s1); expect(k.grounded).toBe(true);
+  });
+  it('無重力ゾーンの中で止まっても、アクセルで抜けられる', () => { const t = T('station'), z = t.floats[0], k = new Kart(RACERS[0], 0); k.place3(t, z.s0 + 30, 0); for (let i = 0; i < 60 * 5; i++) { const p = t.at(k.proj.s + 14); k.h = Math.atan2(p.x - k.x, p.z - k.z); k.update(DT, { ...noControls(), throttle: 1 }, t, () => {}); } expect(k.proj.s).toBeGreaterThan(z.s1); });
+  const race = (id: string) => { const ev: string[] = [], r = new Race(T(id), -1, (e) => ev.push(e.type), rng(3)); r.countdown = 0; r.karts.slice(1).forEach((k) => { k.place3(r.track, r.track.length * 0.02, 0); k.finish = 1; }); return { ev, r, t: r.track, k: r.karts[0] }; };
+  it('彗星のしっぽに乗ると加速する。横にずれていれば乗れない', () => {
+    for (const [off, want] of [[0, true], [5, false]] as const) { const { ev, r, t, k } = race('dosei'), c = t.cometAt(t.comets[0], 0, 15); k.place3(t, c.s, c.d + off); k.speed = 25; r.update(DT, noControls()); expect(ev.includes('comet')).toBe(want); expect(k.boost > 0).toBe(want); }
+  });
+  it('ブラックホールは、ふちで加速、中心で後ろへ戻される', () => {
+    const a = race('hole'), h = a.t.holes[0]; a.k.place3(a.t, h.s, h.d + h.r + 1.5); a.k.speed = 28; a.r.update(DT, noControls()); expect(a.ev).toContain('swing'); expect(a.k.boost).toBeGreaterThan(0.5);
+    const c = race('hole'); c.k.place3(c.t, h.s, h.d); c.k.dist = 500; c.k.speed = 28; c.r.update(DT, noControls()); expect(c.ev).toContain('swallow'); expect(c.k.proj.s).toBeLessThan(h.s - 20); expect(c.k.dist).toBeLessThan(480);
+    // 戻された先に、別のブラックホールがない
+    for (const q of c.t.holes) { const p = c.t.at(q.s - 26, q.d * 0.5); for (const o of c.t.holes) expect(Math.hypot(o.x - p.x, o.z - p.z)).toBeGreaterThan(o.r + 3); }
+  });
+  it('毛布があれば、吸いこまれない', () => { const { ev, r, t, k } = race('hole'), h = t.holes[0]; k.place3(t, h.s, h.d); k.shield = 5; r.update(DT, noControls()); expect(ev).toContain('blocked'); expect(ev).not.toContain('swallow'); expect(k.shield).toBe(0); });
 });
 
 describe.each(COURSES)('レース $name', (course) => {
@@ -312,9 +333,12 @@ describe.each(COURSES)('レース $name', (course) => {
     if (course.trains) { expect(seen.alarm).toBeGreaterThan(20); expect(seen.hit ?? 0).toBeLessThan(40); }
     if (course.mirrors) expect(seen.warp).toBeGreaterThan(20);
     if (course.lavas) { expect(seen.burn).toBeGreaterThan(0); expect(seen.burn).toBeLessThan(80); }
-    if (course.glides) { expect(seen.glide).toBeGreaterThan(8 * 2 * LAPS - 6); expect(seen.ring).toBeGreaterThan(10); }
+    if (course.glides) { expect(seen.glide).toBeGreaterThan(8 * course.glides.length * LAPS - 6); expect(seen.ring).toBeGreaterThan(10); }
     if (course.thermals) expect(seen.updraft).toBeGreaterThan(20);
     if (course.drones) expect(seen.hit ?? 0).toBeLessThan(60);
+    if (course.floats) expect(seen.float).toBeGreaterThan(8 * course.floats.length * LAPS - 12);
+    if (course.comets) expect(seen.comet).toBeGreaterThan(20);
+    if (course.holes) { expect(seen.swing).toBeGreaterThan(40); expect(seen.swallow).toBeGreaterThan(0); expect(seen.swallow).toBeLessThan(70); }
     if (course.belts) expect(seen.belt).toBeGreaterThan(0);
     if (course.winds) expect(seen.wind).toBeGreaterThan(0);
     if (course.ice) expect(seen.ice).toBeGreaterThan(0);
