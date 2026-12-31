@@ -130,6 +130,37 @@ describe('続きの3コースの仕掛け', () => {
   });
 });
 
+describe('満月カップの仕掛け', () => {
+  const byId = (id: string) => new Track(COURSES.find((c) => c.id === id));
+  it('からくり門は閉じた側だけをふさぎ、いつも反対側は通れる', () => {
+    const t = byId('momiji');
+    for (const g of t.gates) for (const open of [false, true]) {
+      const race = new Race(t, 0, () => {}, rng(3)), k = race.karts[0]; race.countdown = 0;
+      race.time = Array.from({ length: 80 }, (_, i) => i / 10).find((q) => t.doorD(g, q) === t.doorD(g, q + 0.7) && t.doorD(g, q) === t.doorD(g, q + 0.35))!;
+      const d = t.doorD(g, race.time); k.place3(t, g.s - 10, open ? -d : d); k.speed = 28;
+      let top = 0; for (let i = 0; i < 40; i++) { race.update(DT, { ...noControls(), throttle: 1 }); top = Math.max(top, k.proj.s); }
+      if (open) expect(top).toBeGreaterThan(g.s + 3); else expect(top).toBeLessThan(g.s + 0.5);
+    }
+  });
+  it('からくり門は左右を入れ替わる', () => {
+    const t = byId('momiji');
+    for (const g of t.gates) { const ds = Array.from({ length: 100 }, (_, i) => t.doorD(g, i / 10)); expect(Math.max(...ds)).toBeCloseTo(WALL_D / 2); expect(Math.min(...ds)).toBeCloseTo(-WALL_D / 2); }
+  });
+  it('進む床は速く、戻る床は遅くなる', () => {
+    const t = byId('kojo'), [fast, back] = t.belts;
+    const run = (d: number) => { const k = new Kart(RACERS[0], 0); k.place3(t, fast.s0 + 1, d); k.speed = 25; const s = k.dist; for (let i = 0; i < 40; i++) k.update(DT, { ...noControls(), throttle: 1 }, t, () => {}); return k.dist - s; };
+    expect(run((fast.d0 + fast.d1) / 2)).toBeGreaterThan(run((back.d0 + back.d1) / 2) + 7);
+  });
+  it('月では、ジャンプの滞空時間がのびる', () => {
+    const air = (id: string) => {
+      const t = byId(id), r = t.ramps[0], k = new Kart(RACERS[0], 0); k.place3(t, r.s0 - 2, 0); k.speed = 30; let n = 0;
+      for (let i = 0; i < 200; i++) { k.update(DT, { ...noControls(), throttle: 1 }, t, () => {}); if (!k.grounded) n++; }
+      return n / 60;
+    };
+    expect(air('getsumen')).toBeGreaterThan(air('okujo') * 1.5); expect(air('getsumen')).toBeLessThan(2.6);
+  });
+});
+
 describe.each(COURSES)('レース $name', (course) => {
   const used = new Set<string>();
   afterAll(() => { for (const e of ['bag', 'mud', 'ball', 'blanket', 'bone', 'howl', 'nori']) expect([...used], '3レースを通して全アイテムが出る').toContain(e); });
@@ -144,6 +175,7 @@ describe.each(COURSES)('レース $name', (course) => {
     for (const e of Object.keys(seen)) used.add(e);
     for (const e of ['bag', 'hit', 'jump']) expect(Object.keys(seen)).toContain(e);
     if (course.puddles) expect(seen.puddle).toBeGreaterThan(0);
+    if (course.belts) expect(seen.belt).toBeGreaterThan(0);
     if (course.winds) expect(seen.wind).toBeGreaterThan(0);
     if (course.ice) expect(seen.ice).toBeGreaterThan(0);
     if (course.vents) expect(seen.vent).toBeGreaterThan(0);

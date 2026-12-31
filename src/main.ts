@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Input } from './input';
 import { angleDiff, type Kart } from './kart';
-import { makeBag, makeKart, makeRock, makeShot, dogHead, type KartModel } from './models';
+import { makeBag, makeDoor, makeKart, makeRock, makeShot, dogHead, type KartModel } from './models';
 import { GrandPrix } from './grandprix';
 import { Particles } from './particles';
 import { Podium } from './podium';
@@ -10,7 +10,7 @@ import { HOWL_RADIUS, LAPS, Race, type RaceEvent } from './race';
 import { RACERS } from './racers';
 import { Sound } from './audio';
 import { COURSES, CUPS, CUP_SIZE } from './courses';
-import { ROCK_R, Track } from './track';
+import { DOOR_H, DOOR_W, ROCK_R, Track } from './track';
 import { $, drawMap, fmt, Hud } from './ui';
 import { buildWorld, signText, type World } from './world';
 
@@ -44,7 +44,7 @@ async function boot() {
   const hud = new Hud(faces);
   const models: KartModel[] = RACERS.map((r) => { const m = makeKart(r); actors.add(m.root); return m; });
   const bagProto = makeBag(), shotProto = { mud: makeShot('mud'), ball: makeShot('ball') };
-  const rockProto = makeRock(ROCK_R);
+  const rockProto = makeRock(ROCK_R), doorProto = makeDoor(DOOR_W, DOOR_H);
   const shotMeshes = new Map<number, THREE.Mesh>();
   const howlRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3dc', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   howlRing.visible = false; actors.add(howlRing); let howlT = 0;
@@ -65,14 +65,15 @@ async function boot() {
   let state: State = 'title', paused = false, time = 0, shake = 0, flyS = 0, finishT = 0, listed = 0;
   let pick = Math.max(0, RACERS.findIndex((r) => r.id === store.get('dog'))), level = Number(store.get('level') ?? 1);
   if (!LEVELS[level]) level = 1;
-  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+  let race: Race, bagMeshes: THREE.Mesh[] = [], rockMeshes: THREE.Mesh[] = [], doorMeshes: THREE.Mesh[] = [], camH = 0; const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 
   const newRace = (player: number) => {
-    for (const m of [...bagMeshes, ...rockMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
+    for (const m of [...bagMeshes, ...rockMeshes, ...doorMeshes, ...shotMeshes.values()]) actors.remove(m); shotMeshes.clear(); fx.clear();
     race = new Race(track, player, onEvent, Math.random, player < 0 ? undefined : gp?.skills);
     race.levelPace = player < 0 ? 0 : LEVELS[level][1];
     bagMeshes = race.bags.map((b) => { const m = bagProto.clone(); m.position.set(b.x, b.y + 1.3, b.z); actors.add(m); return m; });
     rockMeshes = track.rocks.map((r) => { const m = rockProto.clone(); m.rotation.order = 'YXZ'; m.rotation.y = track.at(r.s).h; actors.add(m); return m; });
+    doorMeshes = track.gates.map((g) => { const m = doorProto.clone(); m.rotation.y = track.at(g.s).h; actors.add(m); return m; });
     if (player < 0) race.countdown = 0;
     const k = race.karts[Math.max(0, player)]; camH = k.h; camPos.set(k.x - Math.sin(k.h) * 8, k.y + 4, k.z - Math.cos(k.h) * 8); look.set(k.x, k.y + 2, k.z); finishT = 0; howlT = 0; howlRing.visible = false;
   };
@@ -253,6 +254,7 @@ async function boot() {
     race.karts.forEach((k, i) => sync(k, models[i], dt));
     race.bags.forEach((b, i) => { const m = bagMeshes[i]; m.visible = b.off <= 0; m.rotation.y = time * 1.6 + i; m.position.y = b.y + 1.3 + Math.sin(time * 3 + i) * 0.14; });
     track.rocks.forEach((r, i) => { const m = rockMeshes[i], d = track.rockD(r, race.time), p = track.at(r.s, d); m.position.set(p.x, p.y + ROCK_R * 0.92, p.z); m.rotation.z = d / ROCK_R; });
+    track.gates.forEach((g, i) => { const p = track.at(g.s, track.doorD(g, race.time)); doorMeshes[i].position.set(p.x, p.y, p.z); });
     const live = new Set(race.shots.map((s) => s.id));
     for (const [id, m] of shotMeshes) if (!live.has(id)) { actors.remove(m); shotMeshes.delete(id); }
     for (const s of race.shots) { let m = shotMeshes.get(s.id); if (!m) { m = shotProto[s.kind].clone(); actors.add(m); shotMeshes.set(s.id, m); } m.position.set(s.x, s.y, s.z); m.rotation.x += dt * 14; }

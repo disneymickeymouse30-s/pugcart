@@ -3,7 +3,10 @@ import { Builder, bone, G, glow, matte } from './build';
 import { COURSES } from './courses';
 import { okujo, OKUJO_TEXT } from './scene-okujo';
 import { SHOP_TEXT, shotengai } from './scene-shotengai';
+import { getsumen } from './scene-getsumen';
 import { kaseki } from './scene-kaseki';
+import { kojo, KOJO_TEXT } from './scene-kojo';
+import { momiji } from './scene-momiji';
 import { norihama } from './scene-norihama';
 import { onsen, ONSEN_TEXT } from './scene-onsen';
 import { tanada } from './scene-tanada';
@@ -11,7 +14,7 @@ import { THEMES } from './themes';
 import { ROAD_HALF, WALL_D, type Track, type Zone } from './track';
 
 /** 看板に使う全文字（字体の先読み用） */
-export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + COURSES.map((c) => c.gate + c.name).join('');
+export const signText = () => SHOP_TEXT + OKUJO_TEXT + ONSEN_TEXT + KOJO_TEXT + COURSES.map((c) => c.gate + c.name).join('');
 export const DISPLAY = '"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif';
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -29,7 +32,7 @@ export interface Ctx {
 }
 
 export function buildWorld(track: Track): World {
-  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki';
+  const T = THEMES[track.course.id], roof = track.course.id === 'okujo', terraces = track.course.id === 'tanada', sea = track.course.id === 'norihama', canyon = track.course.id === 'kaseki', moon = track.course.id === 'getsumen', factory = track.course.id === 'kojo';
   const scene = new THREE.Scene(), updates: ((t: number) => void)[] = [];
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
   let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -43,7 +46,7 @@ export function buildWorld(track: Track): World {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       sun: { value: T.sunDir.clone().normalize() }, a0: { value: c3(T.sky[0]) }, a1: { value: c3(T.sky[1]) }, a2: { value: c3(T.sky[2]) }, a3: { value: c3(T.sky[3]) },
-      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof ? 1 : 0 },
+      band: { value: c3(T.band) }, halo: { value: c3(T.halo) }, disc: { value: T.disc }, stars: { value: roof || moon ? 1 : 0 },
     },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; uniform vec3 sun, a0, a1, a2, a3, band, halo; uniform float disc, stars;
@@ -72,6 +75,8 @@ export function buildWorld(track: Track): World {
   const size = 760, seg = terraces ? 240 : roof ? 2 : 170;
   const tg = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2).translate(cx, 0, cz);
   const tp = tg.attributes.position, tc = new Float32Array(tp.count * 3), col = new THREE.Color();
+  // 月のクレーター
+  const craters = moon ? Array.from({ length: 70 }, () => ({ x: cx + (rnd() - 0.5) * 560, z: cz + (rnd() - 0.5) * 560, r: 9 + rnd() * 20 })) : [];
   const groundY = (x: number, z: number) => {
     if (roof) return { y: -34, d: Math.abs(track.project(x, z).d) };
     let near = Infinity, ny = 0, sw = 0, sy = 0;
@@ -81,7 +86,7 @@ export function buildWorld(track: Track): World {
       const w = 1 / (q * q + 1); sw += w; sy += w * track.py[i];
     }
     const d = Math.sqrt(near), k = THREE.MathUtils.smoothstep(d, WALL_D + 6, 50);
-    const hills = Math.max(0, d - 70) * (terraces ? 0.04 : 0.13) + Math.sin(x * 0.045) * Math.cos(z * 0.05) * 1.6;
+    const hills = Math.max(0, d - 70) * (terraces ? 0.04 : factory ? 0.02 : 0.13) + Math.sin(x * 0.045) * Math.cos(z * 0.05) * 1.6;
     let y = ny - 0.8 + (sy / sw + hills - ny) * k;
     // 棚田：道から離れたところを段々にする
     if (terraces && d > WALL_D + 10) { y += Math.max(0, d - 26) * 0.075; y = Math.min(y, Math.floor(y / 1.8) * 1.8 + Math.max(0, (y / 1.8 % 1 + 1) % 1 - 0.8) * 9); }
@@ -89,6 +94,10 @@ export function buildWorld(track: Track): World {
     if (sea) y += (-6 - y) * THREE.MathUtils.smoothstep(x, 4, 40) * THREE.MathUtils.smoothstep(d, WALL_D + 5, 34);
     // 谷：道から離れると、段のある岩壁になる
     if (canyon) { const w = Math.max(0, Math.min(6, (d - 30 + Math.sin(x * 0.07 + z * 0.05) * 5) / 7)), f = w % 1; y += (Math.floor(w) + THREE.MathUtils.smoothstep(f, 0.55, 1)) * 5; }
+    for (const c of craters) {
+      const q = Math.hypot(x - c.x, z - c.z) / c.r; if (q > 1.5) continue;
+      const bowl = q < 1 ? q * q * 1.35 - 1 : 0.35 * (1.5 - q) / 0.5; y += bowl * c.r * 0.24 * THREE.MathUtils.smoothstep(d, WALL_D + 7, 32);
+    }
     return { y, d };
   };
   for (let i = 0; i < tp.count; i++) {
@@ -96,6 +105,7 @@ export function buildWorld(track: Track): World {
     tp.setY(i, y);
     if (roof) col.set('#141a33');
     else if (canyon) col.set(['#cf7a4c', '#e09a63', '#b9583d', '#d98650', '#a94f3a'][((Math.floor(y / 2.6) % 5) + 5) % 5]);
+    else if (factory) col.set('#ffffff');
     else col.set(T.ground[0]).lerp(new THREE.Color(T.ground[1]), THREE.MathUtils.clamp((d - 25) / 120 + rnd() * 0.18, 0, 1));
     tc.set([col.r, col.g, col.b], i * 3);
   }
@@ -111,7 +121,13 @@ export function buildWorld(track: Track): World {
     }
   }
   ground.computeVertexNormals();
-  const terrain = new THREE.Mesh(ground, matte); terrain.receiveShadow = true; scene.add(terrain);
+  // 工場の床は2色のタイル
+  const tiles = factory ? canvasTex(256, 256, (g) => {
+    g.fillStyle = T.ground[0]; g.fillRect(0, 0, 256, 256); g.fillStyle = '#9fd8cf'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
+    g.strokeStyle = '#ffffffaa'; g.lineWidth = 5; for (const v of [0, 128, 256]) { g.beginPath(); g.moveTo(v, 0); g.lineTo(v, 256); g.moveTo(0, v); g.lineTo(256, v); g.stroke(); }
+  }) : null;
+  if (tiles) { tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(size / 13, size / 13); }
+  const terrain = new THREE.Mesh(ground, tiles ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, map: tiles }) : matte); terrain.receiveShadow = true; scene.add(terrain);
 
   // ── 帯（路面・歩道など） ──
   const strip = (d0: number, d1: number, lift0: number, lift1: number, color: (s: number) => string) => {
@@ -158,7 +174,7 @@ export function buildWorld(track: Track): World {
   }
 
   const ctx: Ctx = { track, scene, b, lit, rnd, L, cx, cz, groundY, town, onUpdate: (f) => updates.push(f) };
-  ({ shotengai, tanada, okujo, norihama, onsen, kaseki })[track.course.id](ctx);
+  ({ shotengai, tanada, okujo, norihama, onsen, kaseki, momiji, kojo, getsumen })[track.course.id](ctx);
 
   // ── スタートゲート ──
   const st = track.at(0); b.origin(st.x, st.y, st.z, st.h);
@@ -217,16 +233,35 @@ export function buildWorld(track: Track): World {
     g.fillStyle = '#d9f2ff'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.lineCap = 'round';
     for (let i = 0; i < 16; i++) { const x = rnd() * 256, y = rnd() * 256; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 12 + rnd() * 34, y - 20 - rnd() * 46); g.stroke(); }
   }) });
-  for (const z of track.ice) {
-    // 道の曲がりに沿わせ、前後の端は丸く細める
+  /** 道の曲がりに沿わせて貼る。taper なら前後の端を丸く細める */
+  const patch = (z: Zone, mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, taper: boolean, scale: number) => {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = 18, mid = (z.d0 + z.d1) / 2, half = (z.d1 - z.d0) / 2;
     for (let i = 0; i <= n; i++) {
-      const s = z.s0 + (z.s1 - z.s0) * i / n, w = half * (0.55 + 0.45 * Math.min(1, Math.sin(Math.PI * i / n) * 2.2));
-      for (const x of [-1, 1]) { const p = track.at(s, mid + x * w); pos.push(p.x, p.y + 0.06, p.z); uv.push((x + 1) * w / 8, s / 8); }
+      const s = z.s0 + (z.s1 - z.s0) * i / n, w = taper ? half * (0.55 + 0.45 * Math.min(1, Math.sin(Math.PI * i / n) * 2.2)) : half;
+      for (const x of [-1, 1]) { const p = track.at(s, mid + x * w); pos.push(p.x, p.y + 0.06, p.z); uv.push(taper ? (x + 1) * w / scale : (x + 1) / 2, (s - z.s0) / scale); }
       if (i < n) { const o = i * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
     }
     const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
-    iceMat.map!.wrapS = iceMat.map!.wrapT = THREE.RepeatWrapping; const m = new THREE.Mesh(g, iceMat); m.receiveShadow = true; scene.add(m);
+    mat.map!.wrapS = mat.map!.wrapT = THREE.RepeatWrapping; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
+  };
+  for (const z of track.ice) patch(z, iceMat, true, 8);
+
+  // ── 動く床。矢印の向きと色で、進むか戻るかを示す ──
+  for (const z of track.belts) {
+    const go = z.speed > 0, mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: canvasTex(256, 256, (g) => {
+      g.fillStyle = go ? '#2fa79b' : '#c8503f'; g.fillRect(0, 0, 256, 256); g.fillStyle = go ? '#268d84' : '#a94033'; for (let i = 0; i < 4; i++) g.fillRect(0, i * 64, 256, 7);
+      g.fillStyle = '#fff3dc'; g.fillRect(0, 0, 12, 256); g.fillRect(244, 0, 12, 256); g.strokeStyle = go ? '#d6fff2' : '#ffd9b8'; g.lineWidth = 26; g.lineJoin = 'round';
+      for (const y of [64, 192]) { const k = go ? 26 : -26; g.beginPath(); g.moveTo(62, y + k); g.lineTo(128, y - k); g.lineTo(194, y + k); g.stroke(); }
+    }) });
+    patch(z, mat, false, 6.6); updates.push((t) => { mat.map!.offset.y = -((t * z.speed / 6.6) % 1); });
+  }
+
+  // ── からくり門の枠（扉は動くので main.ts で描く） ──
+  for (const r of track.gates) {
+    const p = track.at(r.s); b.origin(p.x, p.y, p.z, p.h);
+    for (const x of [-1, 1]) b.cyl('#a82f25', [x * 12.6, 3.4, 0], [0.6, 7.2, 0.6]).cyl('#33201f', [x * 12.6, 0.4, 0], [0.75, 1, 0.75]);
+    b.box('#a82f25', [0, 6, 0], [27, 0.6, 0.8]).box('#a82f25', [0, 7.4, 0], [29, 0.7, 1]).box('#33313d', [0, 8, 0], [31, 0.5, 2.6]).box('#454354', [0, 8.4, 0], [28, 0.5, 1.6]).box('#ffc94a', [0, 6.7, 0.1], [2.6, 1.3, 0.9]);
+    b.box('#ffc94a', [0, 0.03, 0], [23, 0.06, 0.7]);
   }
 
   // ── 横風：吹き流しと、道を横切る風の筋 ──

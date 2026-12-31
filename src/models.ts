@@ -118,6 +118,16 @@ export function makeRock(r: number): THREE.Mesh {
   return b.mesh(matte);
 }
 
+/** からくり門の扉。金の犬の紋つき */
+export function makeDoor(w: number, h: number): THREE.Mesh {
+  const b = new Builder(); b.box('#7b2a22', [0, h / 2, 0], [w, h, 0.5]).box('#c23a2c', [0, h / 2, 0], [w - 0.7, h - 0.7, 0.62]);
+  for (const x of [-0.36, -0.12, 0.12, 0.36]) b.box('#7b2a22', [x * w, h / 2, 0], [0.22, h - 0.3, 0.7]);
+  for (const x of [-1, 1]) for (const y of [0.5, h - 0.5]) for (let i = 0; i < 4; i++) b.ball('#ffc94a', [x * (0.8 + i * 1.35), y, -0.32], 0.15);
+  // 紋：肉球
+  for (const z of [-0.42, 0.42]) { b.ball('#ffc94a', [0, h * 0.42, z], [0.95, 0.72, 0.16]); for (const [x, y] of [[-1, 0.62], [-0.36, 0.76], [0.36, 0.76], [1, 0.62]]) b.ball('#ffc94a', [x, h * y, z], [0.3, 0.4, 0.14]); }
+  return b.mesh(matte);
+}
+
 export function makeKart(r: Racer): KartModel {
   const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const k = r.look, b = new Builder();

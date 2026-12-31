@@ -8,7 +8,7 @@ export type ItemId = 'bone' | 'mud' | 'ball' | 'blanket' | 'howl' | 'nori';
 
 /** 味付けのりの効果が続く秒数（大好物の犬は racers.ts で長くする） */
 export const NORI_TIME = 5;
-export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind';
+export type KartEvent = 'hop' | 'driftBoost' | 'pad' | 'wall' | 'jump' | 'trick' | 'land' | 'puddle' | 'vent' | 'ice' | 'wind' | 'belt';
 
 /** ドリフトの溜め段階に必要なチャージ量 */
 export const TIERS = [0.8, 1.8, 3.0];
@@ -23,6 +23,8 @@ export class Kart {
   wet = false; icy = false;
   /** いま受けている横風（正なら右へ） */
   wind = 0;
+  /** いま乗っている動く床の速さ */
+  belt = 0;
   boost = 0; spin = 0; slow = 0; nori = 0; shield = 0; immune = 0;
   dist = 0; proj!: Projection;
   item: ItemId | null = null; roulette = 0;
@@ -52,7 +54,7 @@ export class Kart {
 
   update(dt: number, c: Controls, track: Track, emit: (e: KartEvent) => void) {
     for (const k of ['boost', 'spin', 'slow', 'nori', 'shield', 'immune', 'wallCool'] as const) this[k] = Math.max(0, this[k] - dt);
-    const r = this.racer, spinning = this.spin > 0;
+    const r = this.racer, spinning = this.spin > 0, g = track.gravity;
     const steer = spinning ? 0 : c.steer;
     this.steer += (steer - this.steer) * Math.min(1, dt * 10);
 
@@ -75,7 +77,7 @@ export class Kart {
     const pressed = c.drift && !this.prevDrift;
     this.prevDrift = c.drift;
     if (pressed && !spinning) {
-      if (this.grounded) { this.vy = 3.6 + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
+      if (this.grounded) { this.vy = 3.6 * g + Math.min(2.5, Math.max(0, this.slope)); this.grounded = false; emit('hop'); }
       else if (this.launched && !this.tricked) { this.tricked = true; emit('trick'); }
     }
     if (c.drift && !this.drift && this.grounded && Math.abs(c.steer) > 0.25 && this.speed > 13 && !spinning) {
@@ -93,7 +95,7 @@ export class Kart {
     const grip = (1.08 + r.handling * 0.07) * (this.wet ? 0.72 : this.icy ? (this.drift ? 0.9 : 0.62) : 1);
     const turn = this.drift ? this.drift * 0.7 + this.steer * 0.6 : this.steer;
     const sf = Math.max(-1, Math.min(1, this.speed / 9));
-    this.h -= turn * grip * sf * (this.grounded ? 1 : 0.5) * dt;
+    this.h -= turn * grip * sf * (this.grounded ? 1 : g < 1 ? 0.8 : 0.5) * dt;
     this.slip += (this.drift * 0.2 - this.slip) * Math.min(1, dt * 6);
 
     // 移動
@@ -103,6 +105,7 @@ export class Kart {
     // 横風。宙に浮いていると強く流される
     const gust = this.wind * (this.grounded ? 1 : 1.7) * dt;
     this.x -= this.proj.tz * gust; this.z += this.proj.tx * gust;
+    if (this.belt) { this.x += this.proj.tx * this.belt * dt; this.z += this.proj.tz * this.belt * dt; }
     const decay = Math.exp(-5 * dt); this.kx *= decay; this.kz *= decay;
 
     const oldS = this.proj.s;
@@ -143,7 +146,7 @@ export class Kart {
       } else { this.slope = (ground - this.y) / Math.max(dt, 1e-3); this.y = ground; }
     }
     if (!this.grounded) {
-      this.vy -= GRAVITY * dt; this.y += this.vy * dt;
+      this.vy -= GRAVITY * g * dt; this.y += this.vy * dt;
       if (this.y <= ground && this.vy <= 0) {
         this.y = ground; this.vy = 0; this.grounded = true; this.slope = 0;
         if (this.launched) {
@@ -160,6 +163,9 @@ export class Kart {
     const icy = this.grounded && track.ice.some((z) => track.inZone(z, p.s, p.d));
     if (icy && !this.icy) emit('ice');
     this.icy = icy;
+    const belt = this.grounded ? track.belts.find((z) => track.inZone(z, p.s, p.d))?.speed ?? 0 : 0;
+    if (belt && !this.belt) emit('belt');
+    this.belt = belt;
     const wind = track.winds.find((z) => track.inZone(z, p.s, p.d))?.force ?? 0;
     if (wind && !this.wind) emit('wind');
     this.wind = wind;

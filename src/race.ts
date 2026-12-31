@@ -1,6 +1,6 @@
 import { angleDiff, Kart, noControls, NORI_TIME, type Controls, type ItemId, type KartEvent } from './kart';
 import { RACERS } from './racers';
-import { ROCK_R, WALL_D, type Track } from './track';
+import { DOOR_H, DOOR_W, ROCK_R, WALL_D, type Track } from './track';
 
 export const LAPS = 3;
 export const HOWL_RADIUS = 30;
@@ -70,7 +70,7 @@ export class Race {
       if (c.item && k.item && k.spin <= 0) this.useItem(k);
       this.checkLap(k);
     }
-    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks();
+    this.collide(); this.updateBags(dt); this.updateShots(dt); this.hitRocks(); this.hitDoors();
     this.order = [...this.karts].sort((a, b) =>
       a.finish && b.finish ? a.finish - b.finish : a.finish ? -1 : b.finish ? 1 : b.dist - a.dist);
     this.order.forEach((k, i) => (k.place = i + 1));
@@ -148,6 +148,24 @@ export class Race {
     }
   }
 
+  /** 閉まっている扉は通れない。ぶつかると跳ね返る */
+  private hitDoors() {
+    const T = this.track;
+    for (const g of T.gates) {
+      const d = T.doorD(g, this.time);
+      for (const k of this.karts) {
+        const gap = g.s - k.proj.s;
+        if (gap < -0.4 || gap > 1.6 || Math.abs(k.proj.d - d) > DOOR_W / 2 + 0.7 || k.y - k.proj.y > DOOR_H || k.speed < 0) continue;
+        k.x -= k.proj.tx * (1.6 - gap); k.z -= k.proj.tz * (1.6 - gap);
+        k.dist -= 1.6 - gap; k.proj = T.project(k.x, k.z, k.proj.i);
+        k.speed = -Math.min(7, 2 + k.speed * 0.2); k.boost = 0; k.drift = 0; k.charge = 0;
+        // 開いている側へ少し押し出して、扉の前で詰まらないようにする
+        const side = d > 0 ? -1 : 1; k.kx = -k.proj.tz * side * 9; k.kz = k.proj.tx * side * 9;
+        this.emit({ type: 'wall', kart: k });
+      }
+    }
+  }
+
   private updateBags(dt: number) {
     for (const b of this.bags) {
       if (b.off > 0) { b.off -= dt; continue; }
@@ -214,6 +232,18 @@ export class Race {
       if (ahead > 50) continue;
       const d = T.rockD(r, this.time + ahead / Math.max(10, k.speed));
       if (Math.abs(d - lane) < 4.5) lane = d > 0 ? d - 5.5 : d + 5.5;
+    }
+    // からくり門：着くころに開いている側へ
+    for (const g of T.gates) {
+      const ahead = T.wrapS(g.s - k.proj.s);
+      if (ahead > 62) continue;
+      lane = T.doorD(g, this.time + ahead / Math.max(10, k.speed) + 0.15) > 0 ? -5.6 : 5.6;
+    }
+    // 動く床：進むほうに乗り、戻るほうはよける
+    for (const z of T.belts) {
+      if (T.wrapS(z.s0 - k.proj.s) > 45 && !(k.proj.s >= z.s0 && k.proj.s < z.s1 - 6)) continue;
+      if (z.speed > 0) lane = Math.max(z.d0 + 1, Math.min(z.d1 - 1, lane));
+      else if (lane > z.d0 - 1 && lane < z.d1 + 1 && !T.belts.some((q) => q.speed > 0 && q.s0 === z.s0)) lane = lane > 0 ? z.d1 + 2.4 : z.d0 - 2.4;
     }
     const t = T.at(k.proj.s + look, lane);
     const err = angleDiff(Math.atan2(t.x - k.x, t.z - k.z), k.h);

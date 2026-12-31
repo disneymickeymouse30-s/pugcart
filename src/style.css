@@ -113,3 +113,5 @@ button.go.alt { background: var(--cream); color: var(--ink); } button.go.alt:hov
 #menu { box-shadow: 0 0 0 100px #33201f66; }
 @media (max-height: 480px) { .touch #lap { font-size: 18px; } }
 #touch button::after { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
+@media (max-width: 700px) { #chooser { justify-items: stretch; } #cups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } #cups button { padding: 0 2px; font-size: clamp(12px, 3.7vw, 15px); white-space: nowrap; } }
+@media (max-height: 480px) { #cups button { padding: 0 12px; font-size: 14px; white-space: nowrap; } #course h2 { font-size: clamp(22px, 3.6vw, 34px); white-space: nowrap; } }

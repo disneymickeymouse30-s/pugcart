@@ -8,12 +8,17 @@ export const WALL_D = 11.5;
 export const ROCK_R = 1.7;
 const ROCK_SWING = 8;
 
+/** からくり門の扉の幅（道のちょうど半分）と高さ */
+export const DOOR_W = WALL_D;
+export const DOOR_H = 3.8;
+
 const S = 1.15;
 
 export interface Zone { s0: number; s1: number; d0: number; d1: number }
 export interface Ramp extends Zone { h: number }
 export interface Wind extends Zone { force: number }
 export interface Rock { s: number; period: number; phase: number }
+export interface Belt extends Zone { speed: number }
 export interface Projection { i: number; s: number; d: number; y: number; tx: number; tz: number }
 
 const wrap = (v: number, n: number) => ((v % n) + n) % n;
@@ -35,6 +40,11 @@ export class Track {
   /** 凍った路面：曲がりにくいが、ドリフトが早くたまる */
   readonly ice: Zone[];
   readonly rocks: Rock[];
+  /** からくり門（周期の持ち方は岩と同じ） */
+  readonly gates: Rock[];
+  /** 動く床 */
+  readonly belts: Belt[];
+  readonly gravity: number;
   readonly bagRows: { s: number; ds: number[] }[];
 
   constructor(readonly course: Course = FALLBACK) {
@@ -57,6 +67,9 @@ export class Track {
     this.winds = (course.winds ?? []).map(([f, len, force]) => ({ ...zone([f, len, -WALL_D - 1, WALL_D + 1]), force }));
     this.ice = (course.ice ?? []).map(zone);
     this.rocks = (course.rocks ?? []).map(([f, period, phase]) => ({ s: L * f, period, phase }));
+    this.gates = (course.gates ?? []).map(([f, period, phase]) => ({ s: L * f, period, phase }));
+    this.belts = (course.belts ?? []).map(([f, len, d0, d1, speed]) => ({ ...zone([f, len, d0, d1]), speed }));
+    this.gravity = course.gravity ?? 1;
     this.bagRows = course.bags.map((f) => ({ s: L * f, ds: [-5, -1.7, 1.7, 5] }));
   }
 
@@ -97,6 +110,9 @@ export class Track {
 
   /** 時刻 t に岩がいる横位置 */
   rockD(r: Rock, t: number) { return Math.sin((t / r.period + r.phase) * Math.PI * 2) * ROCK_SWING; }
+
+  /** 時刻 t に扉の中心がある横位置。左右の端でしばらく止まり、すばやく入れ替わる */
+  doorD(g: Rock, t: number) { return Math.max(-1, Math.min(1, Math.sin((t / g.period + g.phase) * Math.PI * 2) * 4)) * DOOR_W / 2; }
 
   rampHeight(s: number, d: number) {
     for (const r of this.ramps) if (this.inZone(r, s, d)) return r.h * (s - r.s0) / (r.s1 - r.s0);
